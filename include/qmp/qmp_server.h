@@ -166,7 +166,8 @@ int qmp_server_init(qmp_server_t *s, const qmp_server_cfg_t *cfg);
 
 /* Register exactly one service (v1) and attach the channel under
  * "qmp/<service_id>-<instance_id>/v<major>". Returns EEXIST if this server already has a
- * service, EADDRINUSE if another server holds the name (on every transport), EMSGSIZE if the work buffer is too small. */
+ * service, EADDRINUSE if another server holds the name (on every transport), EMSGSIZE if the work
+ * buffer is too small. */
 int qmp_server_register(qmp_server_t *s, const qmp_service_desc_t *desc, uint16_t instance_id,
                         const void *ops, void *ctx);
 

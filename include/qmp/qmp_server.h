@@ -183,7 +183,9 @@ int qmp_server_register(qmp_server_t *s, const qmp_service_desc_t *desc, uint16_
 /* Run the receive loop on the calling thread (plus nthreads-1 workers) until
  * qmp_server_stop() is called from another thread. Returns EOK after all workers joined. */
 int qmp_server_run(qmp_server_t *s);
-/* Any thread. Wakes all receivers; qmp_server_run() returns. */
+/* Any thread. Wakes all receivers; qmp_server_run() returns. Stopping is final for this
+ * registration: a later qmp_server_run() returns at once. To serve again, close the server
+ * and init + register it anew. */
 int qmp_server_stop(qmp_server_t *s);
 /* Detach the name and release the channel. Call after qmp_server_run() returned. */
 int qmp_server_close(qmp_server_t *s);

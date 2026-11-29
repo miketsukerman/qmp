@@ -13,6 +13,24 @@ While the version is 0.y.z, a breaking change bumps the minor number.
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-11-29
+
+Wire version 1 · reflection version 1
+
+The low-severity findings of the independent review.
+
+### Fixed
+- `protoc-gen-qmp` rejects a method or topic whose message is larger than
+  `QMP_MAX_PAYLOAD` (1 MiB). Such a schema compiled and then failed at run time.
+- A server worker that gets an unexpected receive error pauses 10 ms before it retries
+  instead of spinning at its current priority.
+- QNX transport: `qmp_client_poll()` keeps one deadline for the whole call. A signal or an
+  unrelated pulse restarted the full timeout before.
+
+### Changed
+- `qmp_server.h` states that `qmp_server_stop()` is final for a registration: to serve
+  again, close the server and register it anew.
+
 ## [0.3.13] - 2026-11-29
 
 Wire version 1 · reflection version 1

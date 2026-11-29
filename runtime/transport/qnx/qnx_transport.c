@@ -495,9 +495,23 @@ static int qnx_notify_wait(qmp_conn_t *conn, uint64_t timeout_ns, int64_t *value
     if (c->notify_chid <= 0) {
         return EINVAL;
     }
+    /* One deadline for the whole call: a signal or an unrelated pulse must not restart the
+     * full timeout. */
+    uint64_t deadline = 0;
+    if (timeout_ns != 0) {
+        struct timespec t0;
+        (void)clock_gettime(CLOCK_MONOTONIC, &t0);
+        deadline = (uint64_t)t0.tv_sec * 1000000000ULL + (uint64_t)t0.tv_nsec + timeout_ns;
+    }
     for (;;) {
         if (timeout_ns != 0) {
-            uint64_t ns = timeout_ns;
+            struct timespec now;
+            (void)clock_gettime(CLOCK_MONOTONIC, &now);
+            uint64_t now_ns = (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
+            if (now_ns >= deadline) {
+                return ETIMEDOUT;
+            }
+            uint64_t ns = deadline - now_ns;
             (void)TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, NULL, &ns, NULL);
         }
         struct _pulse p;

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from protoc_gen_qmp.layout import PULL_REPLY_SIZE, LayoutTable
 from protoc_gen_qmp.model import (
     MAX_COUNT_MAX,
     MAX_LEN_MAX,
@@ -264,8 +265,39 @@ def validate_file(universe: Universe, fm: FileModel) -> None:
     # malformed message is reported even when unused.
     for fq in fm.messages:
         _check_message(ctx, fq, ())
+    if not ctx.errors:
+        _check_sizes(ctx, fm)
     if ctx.errors:
         raise CodegenError(sorted(set(ctx.errors), key=_sort_key))
+
+
+# QMP_MAX_PAYLOAD in include/qmp/qmp.h: the runtime refuses anything larger.
+MAX_PAYLOAD = 1 << 20
+
+
+def _check_sizes(ctx: _Ctx, fm: FileModel) -> None:
+    """Reject payloads the runtime would refuse at run time. Needs a valid schema: the
+    layout of a message is only defined once every bound is present."""
+    table = LayoutTable(ctx.u)
+    limit = f"the largest payload is {MAX_PAYLOAD} bytes (QMP_MAX_PAYLOAD)"
+    for svc in fm.services:
+        for m in svc.methods:
+            for role, tn in (("request", m.input_type), ("reply", m.output_type)):
+                st = table.message(tn)
+                if st is not None and st.size > MAX_PAYLOAD:
+                    ctx.err(
+                        m.loc,
+                        f"method '{m.name}': {role} message '{_disp(tn)}' is {st.size} bytes; "
+                        f"{limit}",
+                    )
+        for t in svc.topics:
+            st = table.message(t.resolved_message) if t.resolved_message else None
+            if st is not None and st.size + PULL_REPLY_SIZE > MAX_PAYLOAD:
+                ctx.err(
+                    t.loc,
+                    f"topic '{t.name}': message '{_disp(t.resolved_message or '')}' is "
+                    f"{st.size} bytes plus a {PULL_REPLY_SIZE}-byte pull header; {limit}",
+                )
 
 
 def _sort_key(e: str) -> tuple[str, int, str]:

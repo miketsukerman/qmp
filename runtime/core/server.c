@@ -150,6 +150,13 @@ void qmp_worker_restore_priority(const qmp_inflight_t *infl) {
     (void)pthread_setschedparam(pthread_self(), (int)infl->base_policy, &sp);
 }
 
+/* An unexpected receive error is retried, but not in a tight loop: a worker can be at a
+ * caller's priority, and a failure that persists would starve everything below it. */
+static void receive_error_pause(void) {
+    struct timespec ts = {0, 10 * 1000 * 1000};
+    (void)nanosleep(&ts, NULL);
+}
+
 typedef struct worker_arg {
     qmp_server_impl_t *s;
     unsigned index;
@@ -176,6 +183,7 @@ static void worker_loop(qmp_server_impl_t *s, unsigned index) {
         }
         if (rc != EOK) {
             qmp_log("receive failed: %d", rc);
+            receive_error_pause(); /* never spin on an error that does not go away */
             continue;
         }
         if (info.kind == QMP_RCV_MESSAGE) {
@@ -210,6 +218,7 @@ static void *pulse_main(void *arg) {
         }
         if (rc != EOK) {
             qmp_log("receive_pulse failed: %d", rc);
+            receive_error_pause();
             continue;
         }
         if (info.kind == QMP_RCV_UNBLOCK) {

@@ -11,13 +11,18 @@
  * scripts/target-smoke.sh.
  *
  * Usage: qmp_joint_server [--threads N] [--verbose] [--transport NAME] [--fixed-priority]
- *                         [--publish-ms N] [--selftest]
+ *                         [--publish-ms N] [--enforce-types] [--selftest]
  *   --threads N        worker threads, 1..QMP_SERVER_MAX_THREADS (default 2)
  *   --publish-ms N     publish the StateChanged (LATEST) and StateLog (QUEUE depth 8)
  *                      topics every N ms (1..60000; off by default; 2 = 500 Hz, paced by
  *                      absolute deadlines so the average rate is exact). Subscribers are
  *                      notified with MsgDeliverEvent and pull the sample (ADR-003); a
  *                      slow or dead subscriber never blocks this.
+ *   --enforce-types    enforce (qmp.allow_types) from joint.proto: SetTarget and Stop are
+ *                      only for callers of the security-policy types listed there. The
+ *                      names are looked up in the policy loaded on the node; a caller
+ *                      of another type, or of none, gets EACCES. Without a loaded policy
+ *                      every such call is refused.
  *   --verbose          log each call and reply (off by default: no fast-path logging)
  *   --transport NAME   qnx | uds | fake (default: qnx on QNX, uds on the host). uds is
  *                      the AF_UNIX bench/test transport (ADR-004): it works across
@@ -369,6 +374,7 @@ static uint64_t g_topicbuf[DEMO_JOINT_V1_JOINT_TOPIC_STORAGE_SIZE / 8 + 1];
 static int usage(const char *argv0) {
     fprintf(stderr,
             "usage: %s [--threads N] [--verbose] [--transport qnx|uds|fake] [--fixed-priority] "
+            "[--enforce-types] "
             "[--publish-ms N] "
             "[--selftest]\n",
             argv0);
@@ -381,6 +387,7 @@ int main(int argc, char **argv) {
     const char *tr_name = NULL;
     int selftest = 0;
     int fixed_priority = 0;
+    int enforce_types = 0;
     long publish_ms = 0;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--threads") == 0 && i + 1 < argc) {
@@ -397,6 +404,8 @@ int main(int argc, char **argv) {
             selftest = 1;
         } else if (strcmp(argv[i], "--fixed-priority") == 0) {
             fixed_priority = 1;
+        } else if (strcmp(argv[i], "--enforce-types") == 0) {
+            enforce_types = 1;
         } else {
             return usage(argv[0]);
         }
@@ -456,6 +465,11 @@ int main(int argc, char **argv) {
                             .on_client_gone = on_client_gone,
                             .topicbuf = g_topicbuf,
                             .topicbuf_size = sizeof(g_topicbuf)};
+    if (enforce_types) {
+        int unresolved = demo_joint_v1_Joint_allow_types_resolve(NULL);
+        LOGF("allow_types enforced: %d type name(s) not in the loaded security policy", unresolved);
+        cfg.acl_check = demo_joint_v1_Joint_allow_types_check;
+    }
     int rc = qmp_server_init(&server, &cfg);
     if (rc == EOK) {
         rc = demo_joint_v1_Joint_register(&server, 0, &ops, &state);

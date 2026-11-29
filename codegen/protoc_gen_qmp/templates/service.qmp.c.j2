@@ -130,6 +130,60 @@ int {{ svc.prefix }}_publish_{{ t.name }}(qmp_server_t *s, const {{ t.c_type }} 
 }
 {% endfor %}
 
+{% if svc.allow_rules %}
+/* ---- qmp.allow_types ---------------------------------------------------- */
+static const char *const {{ svc.prefix }}_allow_names[] = {
+{% for n in svc.allow_names %}
+    "{{ n }}",
+{% endfor %}
+};
+#define {{ svc.macro }}_ALLOW_NAMES {{ svc.allow_names | length }}U
+/* Type ids of the names above; QMP_SECPOL_NO_TYPE until resolved. */
+static uint32_t {{ svc.prefix }}_allow_ids[{{ svc.macro }}_ALLOW_NAMES];
+static int {{ svc.prefix }}_allow_resolved;
+{% for r in svc.allow_rules %}
+static const uint8_t {{ svc.prefix }}_allow_{{ r.name }}[] = {{ "{" }}{% for i in r.indices %}{{ i }}U{{ ", " if not loop.last }}{% endfor %}{{ "}" }};
+{% endfor %}
+
+int {{ svc.prefix }}_allow_types_resolve(uint32_t (*resolve)(const char *type_name)) {
+    int unresolved = 0;
+    for (uint32_t i = 0; i < {{ svc.macro }}_ALLOW_NAMES; i++) {
+        const char *name = {{ svc.prefix }}_allow_names[i];
+        uint32_t id = resolve != NULL ? resolve(name) : qmp_secpol_type_id(name);
+        {{ svc.prefix }}_allow_ids[i] = id;
+        unresolved += id == QMP_SECPOL_NO_TYPE;
+    }
+    {{ svc.prefix }}_allow_resolved = 1;
+    return unresolved;
+}
+
+int {{ svc.prefix }}_allow_types_check(void *ctx, const qmp_cred_t *cred, uint16_t resource_id) {
+    (void)ctx;
+    const uint8_t *allowed;
+    size_t n;
+    switch (resource_id) {
+{% for r in svc.allow_rules %}
+    case {{ svc.macro }}_M_{{ r.upper }}:
+        allowed = {{ svc.prefix }}_allow_{{ r.name }};
+        n = sizeof({{ svc.prefix }}_allow_{{ r.name }});
+        break;
+{% endfor %}
+    default:
+        return EOK; /* no allow_types on this method, or a topic */
+    }
+    if (cred == NULL || !{{ svc.prefix }}_allow_resolved) {
+        return EACCES;
+    }
+    for (size_t i = 0; i < n; i++) {
+        uint32_t id = {{ svc.prefix }}_allow_ids[allowed[i]];
+        if (id != QMP_SECPOL_NO_TYPE && id == cred->type_id) {
+            return EOK;
+        }
+    }
+    return EACCES;
+}
+
+{% endif %}
 /* ---- client stubs ------------------------------------------------------ */
 int {{ svc.prefix }}_connect(qmp_client_t *c, uint16_t instance_id,
     const qmp_client_cfg_t *cfg) {

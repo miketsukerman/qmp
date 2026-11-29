@@ -162,6 +162,27 @@ int {{ svc.prefix }}_register(qmp_server_t *s, uint16_t instance_id,
 int {{ svc.prefix }}_publish_{{ t.name }}(qmp_server_t *s, const {{ t.c_type }} *sample);
 {% endfor %}
 
+{% if svc.allow_rules %}
+/* ---- qmp.allow_types ----------------------------------------------------
+ * Methods restricted to security-policy types:
+{% for r in svc.allow_rules %}
+ *   {{ r.name }}: {% for i in r.indices %}{{ svc.allow_names[i] }}{{ ", " if not loop.last }}{% endfor %}
+
+{% endfor %}
+ *
+ * {{ svc.prefix }}_allow_types_resolve() looks the type names up in the security
+ * policy loaded on this node; call it once before qmp_server_run(). resolve = NULL uses
+ * qmp_secpol_type_id(). A resolver returns QMP_SECPOL_NO_TYPE for a name it does not
+ * know, and such a name then matches no caller. Returns how many names stayed unresolved.
+ *
+ * {{ svc.prefix }}_allow_types_check() has the signature of qmp_server_cfg_t.acl_check
+ * and can be used as that hook directly, or be called from the application's own hook:
+ * EOK for a method without allow_types, for topics, and for a caller whose type is
+ * listed; EACCES otherwise (also when resolve was never called). */
+int {{ svc.prefix }}_allow_types_resolve(uint32_t (*resolve)(const char *type_name));
+int {{ svc.prefix }}_allow_types_check(void *ctx, const qmp_cred_t *cred, uint16_t resource_id);
+
+{% endif %}
 /* Method table consumed by the runtime (sorted by id). */
 extern const qmp_service_desc_t {{ svc.prefix }}_desc;
 

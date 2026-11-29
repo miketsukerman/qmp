@@ -43,8 +43,9 @@ extend google.protobuf.FieldOptions {
 extend google.protobuf.MethodOptions {
   // The server replies before running the handler; the reply type must have zero fields.
   optional bool oneway = 50010;
-  // Security-policy type names allowed to call this method. Recorded in the reflection data;
-  // the runtime does not enforce it yet (V-QNX-014).
+  // Security-policy type names allowed to call this method. Recorded in the reflection data
+  // and compiled into <svc>_allow_types_check(), which a server installs as its ACL hook
+  // to enforce it (DESIGN §7).
   repeated string allow_types = 50011;
 }
 

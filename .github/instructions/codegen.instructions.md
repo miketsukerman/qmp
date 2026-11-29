@@ -22,7 +22,8 @@ applyTo: "codegen/**,idl/**"
   rpcs, missing/duplicate/out-of-range `service_id`, `service_version_major/minor`,
   `method_id` (0x0000–0x7FFF) and topic ids (0x8000–0xFFFF), topics without a name or with
   `resources`, `UServiceTopic.message` that does not resolve or is empty, `(qmp.oneway)` on a
-  method whose reply is not a zero-field message, `(qmp.topic_mode)` on an undeclared topic or
+  method whose reply is not a zero-field message, a `(qmp.allow_types)` entry that is not a
+  type name or is listed twice, `(qmp.topic_mode)` on an undeclared topic or
   with a QUEUE depth outside 1..65535.
 - Names shown to users drop protoc's leading dot (`err.Req`, not `.err.Req`).
 - Every rule has a fixture `tests/golden/errors/<rule>.proto` + `<rule>.expected`. Add one when

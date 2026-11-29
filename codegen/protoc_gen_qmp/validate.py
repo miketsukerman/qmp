@@ -6,6 +6,8 @@ Rules are listed in .github/instructions/codegen.instructions.md; keep both in s
 
 from __future__ import annotations
 
+import re
+
 from protoc_gen_qmp.model import (
     MAX_COUNT_MAX,
     MAX_LEN_MAX,
@@ -22,6 +24,8 @@ from protoc_gen_qmp.model import (
     Universe,
     resolve_type_name,
 )
+
+_TYPE_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,62}")
 
 
 class CodegenError(Exception):
@@ -191,6 +195,15 @@ def _check_service(ctx: _Ctx, svc: Service) -> None:
             else:
                 _check_message(ctx, tn, ())
         out = ctx.u.messages.get(m.output_type)
+        for type_name in m.allow_types:
+            if not _TYPE_NAME_RE.fullmatch(type_name):
+                ctx.err(
+                    m.loc,
+                    f"method '{m.name}': (qmp.allow_types) entry '{type_name}' is not a "
+                    "security-policy type name ([A-Za-z_][A-Za-z0-9_]*, at most 63 characters)",
+                )
+        if len(set(m.allow_types)) != len(m.allow_types):
+            ctx.err(m.loc, f"method '{m.name}': (qmp.allow_types) lists a type twice")
         if m.oneway and out is not None and not out.is_empty:
             ctx.err(
                 m.loc,

@@ -5,8 +5,14 @@
 # the target and runs the Joint server under type joint_svc_t with three clients:
 #
 #   joint_ctrl_t    allowed by the policy            expected: PASS once
-#   joint_other_t   not mentioned for this channel   expected: connect fails (EACCES)
+#   joint_view_t    may connect; SetTarget is for    expected: SetTarget fails with EACCES,
+#                   joint_ctrl_t (qmp.allow_types)             a topic subscription works
+#   joint_other_t   not mentioned for this channel   expected: connect fails (EPERM)
 #   no type         as started over SSH              reported, no expectation
+#
+# The server runs with --enforce-types, so the second line is the per-method check that
+# the generated demo_joint_v1_Joint_allow_types_check() adds on top of the policy
+# (V-QNX-050).
 #
 # THIS CHANGES SYSTEM STATE ON THE TARGET: it needs root (passwordless sudo) and loads a
 # security policy into the running kernel, where it stays until the board reboots. While
@@ -55,12 +61,15 @@ echo "--- policy id before: $(t 'sudo -n secpol -Q' | tr -d '\r')"
 t "sudo -n secpolpush '$QMP_TARGET_DIR/joint-secpol.bin'"
 echo "--- policy id after:  $(t 'sudo -n secpol -Q' | tr -d '\r')"
 
-t "sudo -n on -S '$QMP_TARGET_DIR/joint-secpol.bin' -T joint_svc_t '$JSRV' --verbose > '$QMP_TARGET_DIR/secpol-srv.log' 2>&1 &"
+t "sudo -n on -S '$QMP_TARGET_DIR/joint-secpol.bin' -T joint_svc_t env QMP_SECPOL_FILE='$QMP_TARGET_DIR/joint-secpol.bin' '$JSRV' --verbose --enforce-types --publish-ms 20 > '$QMP_TARGET_DIR/secpol-srv.log' 2>&1 &"
 sleep 1
 
 rc=0
 echo "--- client of type joint_ctrl_t (allowed):"
 t "sudo -n on -S '$QMP_TARGET_DIR/joint-secpol.bin' -T joint_ctrl_t '$JCLI' once" || rc=1
+echo "--- client of type joint_view_t (may connect, may not call SetTarget):"
+t "sudo -n on -S '$QMP_TARGET_DIR/joint-secpol.bin' -T joint_view_t '$JCLI' --expect EACCES once" || rc=1
+t "sudo -n on -S '$QMP_TARGET_DIR/joint-secpol.bin' -T joint_view_t '$JCLI' subscribe state 5 10 | tail -n 1" || rc=1
 echo "--- client of type joint_other_t (not allowed): expect a refused connect"
 other=$(t "sudo -n on -S '$QMP_TARGET_DIR/joint-secpol.bin' -T joint_other_t '$JCLI' once 2>&1" || true)
 echo "$other"

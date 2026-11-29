@@ -738,10 +738,29 @@ resources `0x0000–0x7FFF` methods, `0x8000–0xFFFF` topics.
 it were the default. uProtocol says the default instance is `0x0000`; qmp follows uProtocol, so
 the default name is `qmp/0101-0000/v1` (recorded in ADR-005).
 
-Permission-level mapping (draft, VERIFY V-UP-005): a method's `method_permission_level` *L*
-(default: service level, default 0) is satisfied when the caller's secpol type appears in
-`qmp.allow_types` **or** when the caller's uid is 0 and *L* ≤ 1. Unknown/unset → allow. The
-exact semantics are refined in W4 when secpol generation lands.
+**Per-method access by type (`qmp.allow_types`, since 0.3.13).** A secpol `channel connect`
+rule decides who may talk to a service at all; `(qmp.allow_types)` on a method narrows that
+to the process types that may call *this* method. For a service that uses the option the
+generator emits two functions:
+
+* `<svc>_allow_types_resolve(resolve)` turns the type names into the numeric ids of the
+  loaded policy, once, before the server runs. The default resolver is
+  `qmp_secpol_type_id()` (`secpol_get_type_id()` on the policy file named by
+  `$QMP_SECPOL_FILE`, else the system default file). A name the policy does not know
+  matches nobody.
+* `<svc>_allow_types_check(ctx, cred, resource_id)` has the signature of the `acl_check`
+  hook. A method without the option and every topic is allowed; a restricted method is
+  allowed only when `cred->type_id` is one of its resolved ids; otherwise the client gets
+  `EACCES`. The caller's type id is the kernel-supplied `_msg_info.type_id`, cached per
+  connection with the other credentials.
+
+Enforcement is opt-in: a server installs the generated check as its hook (or calls it from
+its own). On a node without a loaded policy every process has type id 0 and no name
+resolves, so an enforcing server refuses all restricted methods; this is why it is not on
+by default. Generating the policy file itself from the IDL is not done.
+
+Permission levels (`method_permission_level`, VERIFY V-UP-005) are recorded in the
+reflection data and not enforced.
 
 ---
 

@@ -491,6 +491,96 @@ TEST(E2ENoServer, TimeoutWhenNobodyReceives) {
     EXPECT_EQ(qmp_server_close(&s), EOK);
 }
 
+/* qmp.allow_types: the generated check admits only callers of a listed type, and only on
+ * the methods that carry the option (joint.proto: SetTarget -> joint_ctrl_t; Stop ->
+ * joint_ctrl_t or joint_safety_t; GetState, Burn and the topics are open). */
+static uint32_t resolve_test_types(const char *name) {
+    if (std::strcmp(name, "joint_ctrl_t") == 0) {
+        return 41;
+    }
+    if (std::strcmp(name, "joint_safety_t") == 0) {
+        return 42;
+    }
+    return QMP_SECPOL_NO_TYPE;
+}
+static uint32_t resolve_nothing(const char *) {
+    return QMP_SECPOL_NO_TYPE;
+}
+static uint32_t resolve_ctrl_as_untyped(const char *name) {
+    return std::strcmp(name, "joint_ctrl_t") == 0 ? 0U : QMP_SECPOL_NO_TYPE;
+}
+
+TEST(AllowTypes, GeneratedCheckFollowsTheIdl) {
+    auto check = [](uint32_t type_id, uint16_t resource) {
+        qmp_cred_t cred{};
+        cred.type_id = type_id;
+        return demo_joint_v1_Joint_allow_types_check(nullptr, &cred, resource);
+    };
+    EXPECT_EQ(demo_joint_v1_Joint_allow_types_resolve(resolve_test_types), 0);
+    EXPECT_EQ(check(41, DEMO_JOINT_V1_JOINT_M_SETTARGET), EOK);
+    EXPECT_EQ(check(42, DEMO_JOINT_V1_JOINT_M_SETTARGET), EACCES);
+    EXPECT_EQ(check(0, DEMO_JOINT_V1_JOINT_M_SETTARGET), EACCES);
+    EXPECT_EQ(check(41, DEMO_JOINT_V1_JOINT_M_STOP), EOK);
+    EXPECT_EQ(check(42, DEMO_JOINT_V1_JOINT_M_STOP), EOK);
+    EXPECT_EQ(check(7, DEMO_JOINT_V1_JOINT_M_STOP), EACCES);
+    /* No option on the method, and topics: open to every type. */
+    EXPECT_EQ(check(7, DEMO_JOINT_V1_JOINT_M_GETSTATE), EOK);
+    EXPECT_EQ(check(7, DEMO_JOINT_V1_JOINT_T_STATECHANGED), EOK);
+    EXPECT_EQ(
+        demo_joint_v1_Joint_allow_types_check(nullptr, nullptr, DEMO_JOINT_V1_JOINT_M_SETTARGET),
+        EACCES);
+    /* A name the policy does not know matches nobody, not even QMP_SECPOL_NO_TYPE. */
+    EXPECT_EQ(demo_joint_v1_Joint_allow_types_resolve(resolve_nothing), 2);
+    EXPECT_EQ(check(41, DEMO_JOINT_V1_JOINT_M_SETTARGET), EACCES);
+    EXPECT_EQ(check(QMP_SECPOL_NO_TYPE, DEMO_JOINT_V1_JOINT_M_SETTARGET), EACCES);
+    EXPECT_EQ(check(7, DEMO_JOINT_V1_JOINT_M_GETSTATE), EOK);
+    /* Off the QNX target there is no policy to ask. */
+#ifndef __QNXNTO__
+    EXPECT_EQ(qmp_secpol_type_id("joint_ctrl_t"), QMP_SECPOL_NO_TYPE);
+#endif
+    EXPECT_EQ(qmp_secpol_type_id(nullptr), QMP_SECPOL_NO_TYPE);
+}
+
+/* The same through a server: the fake transport's callers have type id 0. */
+TEST(AllowTypes, ServerRefusesRestrictedMethodsWithEACCES) {
+    alignas(8) unsigned char wb[QMP_SERVER_WORKBUF_SIZE(DEMO_JOINT_V1_JOINT_MAX_MSG_SIZE, 1)];
+    alignas(8) static unsigned char tb[DEMO_JOINT_V1_JOINT_TOPIC_STORAGE_SIZE];
+    for (bool allowed : {false, true}) {
+        ASSERT_EQ(demo_joint_v1_Joint_allow_types_resolve(allowed ? resolve_ctrl_as_untyped
+                                                                  : resolve_test_types),
+                  allowed ? 1 : 0);
+        qmp_server_t s;
+        qmp_server_cfg_t cfg = server_cfg(qmp_transport_fake(), 1, wb, sizeof(wb));
+        cfg.topicbuf = tb;
+        cfg.topicbuf_size = sizeof(tb);
+        cfg.acl_check = demo_joint_v1_Joint_allow_types_check;
+        JointModel model;
+        demo_joint_v1_Joint_ops ops{};
+        ops.SetTarget = on_set_target;
+        ops.GetState = on_get_state;
+        ASSERT_EQ(qmp_server_init(&s, &cfg), EOK);
+        ASSERT_EQ(demo_joint_v1_Joint_register(&s, 0, &ops, &model), EOK);
+        std::thread runner([&s] { EXPECT_EQ(qmp_server_run(&s), EOK); });
+        qmp_client_t c;
+        qmp_client_cfg_t ccfg = client_cfg(qmp_transport_fake(), 0);
+        ASSERT_EQ(demo_joint_v1_Joint_connect(&c, 0, &ccfg), EOK);
+        demo_joint_v1_SetTargetRequest req{0.5f, 1.0f};
+        demo_joint_v1_SetTargetReply rep{};
+        demo_joint_v1_JointState st{};
+        int32_t status = 0;
+        EXPECT_EQ(demo_joint_v1_Joint_SetTarget(&c, &req, &rep, &status), allowed ? EOK : EACCES);
+        EXPECT_EQ(demo_joint_v1_Joint_GetState(&c, &st, &status), EOK);
+        qmp_stats_t stats{};
+        EXPECT_EQ(qmp_client_stats(&c, &stats), EOK);
+        EXPECT_EQ(stats.denied, allowed ? 0u : 1u);
+        EXPECT_EQ(stats.calls, allowed ? 2u : 1u);
+        qmp_client_close(&c);
+        EXPECT_EQ(qmp_server_stop(&s), EOK);
+        runner.join();
+        EXPECT_EQ(qmp_server_close(&s), EOK);
+    }
+}
+
 /* QMP_OP_STATS: the counters follow what the server did. */
 TEST_F(E2E, StatsCountCallsErrorsAndControlRequests) {
     qmp_client_t c;

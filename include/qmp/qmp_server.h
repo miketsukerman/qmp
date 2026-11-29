@@ -74,6 +74,14 @@ enum qmp_method_flags {
     QMP_MF_ONEWAY = 1U << 0,
 };
 
+/* Security-policy type id of a type name (QNX: secpol_get_type_id()). The name is looked
+ * up in the policy file named by $QMP_SECPOL_FILE, or in the system's default policy file
+ * when that is unset; it must be the policy that is loaded. QMP_SECPOL_NO_TYPE when the
+ * name is unknown, there is no policy file, or the platform has no security policies. Used by the
+ * generated <svc>_allow_types_resolve(); not for the call path. */
+#define QMP_SECPOL_NO_TYPE UINT32_MAX
+uint32_t qmp_secpol_type_id(const char *type_name);
+
 typedef struct qmp_method_desc {
     uint16_t id;      /* resource id 0x0000..0x7FFF                                  */
     uint16_t flags;   /* enum qmp_method_flags                                       */
@@ -136,7 +144,8 @@ typedef struct qmp_server_cfg {
      * cached per scoid; resource_id is the method id (< 0x8000) or, for SUBSCRIBE and for
      * every PULL, the topic id (>= 0x8000). HELLO, UNSUBSCRIBE and REFLECT are not
      * checked. Return EOK to allow; anything else sends EACCES. NULL = allow everything.
-     * Policy (qmp.allow_types, permission levels) is layered on top of this hook. */
+     * qmp.allow_types is layered on top of this hook: the generator emits
+     * <svc>_allow_types_check() with this signature for services that use the option. */
     int (*acl_check)(void *ctx, const qmp_cred_t *cred, uint16_t resource_id);
 
     /* A deferred request was cancelled before the app replied: the client timed out or

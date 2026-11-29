@@ -308,9 +308,9 @@ per-method ACL hook fed by kernel credentials. Three design questions had to be 
 
 **Consequences.** + The conformance suite (`qmp_core_tests`) exercises kernel semantics even
 on the host, so a green host run predicts target behaviour. + No `#ifdef __QNX__` in the core.
-− The fake transport is more complex (connection table, event queue). − `type_id` is 0 until
-`ConnectClientInfoExt` with `_NTO_CLIENTINFO_GETTYPEID` is verified on target (V-QNX-014), so
-`qmp.allow_types` checks cannot be enforced yet — only uid/gid ACLs work today.
+− The fake transport is more complex (connection table, event queue). − The fake's callers
+always have `type_id` 0; `qmp.allow_types` is therefore tested on the host with a resolver
+that maps a type name to 0, and with real types only on the target (V-QNX-050).
 
 ---
 

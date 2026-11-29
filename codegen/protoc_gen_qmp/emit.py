@@ -274,6 +274,18 @@ def _service_ctx(
                 "notification": t.notification,
             }
         )
+    # qmp.allow_types: the unique type names of the service, and per restricted method the
+    # indices of its names in that list (generated <svc>_allow_types_check()).
+    allow_names: list[str] = []
+    allow_rules: list[dict[str, Any]] = []
+    for mctx in methods:
+        idx = []
+        for type_name in mctx["allow_types"]:
+            if type_name not in allow_names:
+                allow_names.append(type_name)
+            idx.append(allow_names.index(type_name))
+        if idx:
+            allow_rules.append({"name": mctx["name"], "upper": mctx["upper"], "indices": idx})
     sizes: list[int] = [HELLO_REPLY_SIZE]
     sizes += [int(m["in_size"]) for m in methods]
     sizes += [int(m["out_size"]) for m in methods]
@@ -301,6 +313,8 @@ def _service_ctx(
         "methods": methods,
         "sync_methods": [m for m in methods if not m["oneway"]],
         "topics": topics,
+        "allow_names": allow_names,
+        "allow_rules": allow_rules,
         "struct_groups": struct_groups,
         "messages": [m.fqname for m in ordered],
     }

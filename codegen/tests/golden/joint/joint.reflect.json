@@ -1,6 +1,6 @@
 {
   "qmp_reflect_version": 1,
-  "generator": "protoc-gen-qmp 0.3.12",
+  "generator": "protoc-gen-qmp 0.3.13",
   "up_spec": "v1.5.8",
   "source": "examples/demo/joint/v1/joint.proto",
   "package": "demo.joint.v1",
@@ -28,7 +28,9 @@
           "output": "demo.joint.v1.SetTargetReply",
           "in_size": 8,
           "out_size": 8,
-          "allow_types": [],
+          "allow_types": [
+            "joint_ctrl_t"
+          ],
           "permission_level": null
         },
         {
@@ -40,7 +42,10 @@
           "output": "demo.joint.v1.Empty",
           "in_size": 0,
           "out_size": 0,
-          "allow_types": [],
+          "allow_types": [
+            "joint_ctrl_t",
+            "joint_safety_t"
+          ],
           "permission_level": null
         },
         {

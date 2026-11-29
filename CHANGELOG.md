@@ -13,6 +13,25 @@ While the version is 0.y.z, a breaking change bumps the minor number.
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-11-29
+
+Wire version 1 · reflection version 1
+
+### Added
+- `(qmp.allow_types)` is enforced. For a service that uses the option `protoc-gen-qmp`
+  emits `<svc>_allow_types_resolve()` and `<svc>_allow_types_check()`; the second has the
+  signature of the `acl_check` hook and refuses a restricted method with `EACCES` unless
+  the caller's security-policy type is listed. `qmp_secpol_type_id()` looks type names up
+  in the policy file (`$QMP_SECPOL_FILE`, else the system default).
+- QNX transport: the caller's type id (`_msg_info.type_id`) is passed to the ACL hook in
+  `qmp_cred_t.type_id`. It was always 0 before.
+- `qmp_joint_server --enforce-types`; in `joint.proto` `SetTarget` is for `joint_ctrl_t`
+  and `Stop` for `joint_ctrl_t` or `joint_safety_t`.
+- The generator rejects an `allow_types` entry that is not a type name, and duplicates.
+
+### Changed
+- `libqmp` links `libsecpol` on QNX.
+
 ## [0.3.12] - 2026-11-29
 
 Wire version 1 · reflection version 1

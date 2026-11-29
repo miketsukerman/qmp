@@ -8,12 +8,15 @@ add_library(qmp STATIC
   core/dispatch.c
   core/topics.c
   core/server.c
+  core/secpol.c
   core/transport.c
   transport/fake/fake_transport.c)
 if(CMAKE_SYSTEM_NAME STREQUAL "QNX")
   # Native message passing is the default transport on QNX; the fake stays available
   # (and selectable) for tests.
   target_sources(qmp PRIVATE transport/qnx/qnx_transport.c)
+  # qmp_secpol_type_id(): type names of qmp.allow_types -> ids of the loaded policy.
+  target_link_libraries(qmp PUBLIC secpol)
 endif()
 if(QMP_TRANSPORT_UDS)
   # ADR-004: bench and host-test transport, NO priority inheritance. The PUBLIC macro is

@@ -68,12 +68,18 @@ service Joint {
     depth : 8
   };
 
+  // Moving the joint is for the controller only. A server enforces this when it installs
+  // the generated demo_joint_v1_Joint_allow_types_check() as its ACL hook
+  // (qmp_joint_server --enforce-types); reading the state stays open to everyone.
   rpc SetTarget(SetTargetRequest) returns (SetTargetReply) {
     option (uprotocol.method_id) = 0x0001;
+    option (qmp.allow_types) = "joint_ctrl_t";
   }
   rpc Stop(Empty) returns (Empty) {
     option (uprotocol.method_id) = 0x0002;
     option (qmp.oneway) = true;
+    option (qmp.allow_types) = "joint_ctrl_t";
+    option (qmp.allow_types) = "joint_safety_t";
   }
   rpc GetState(Empty) returns (JointState) {
     option (uprotocol.method_id) = 0x0003;

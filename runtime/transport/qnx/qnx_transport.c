@@ -207,7 +207,8 @@ fail:
 
 /* ConnectClientInfo is called once per scoid, then served from the cache. It uses
  * caller storage (no heap), unlike ConnectClientInfoExt. */
-static void qnx_fill_creds(qnx_ep_impl_t *e, int32_t scoid, qmp_rcv_info_t *info) {
+static void qnx_fill_creds(qnx_ep_impl_t *e, int32_t scoid, uint32_t type_id,
+                           qmp_rcv_info_t *info) {
     (void)pthread_mutex_lock(&e->cred_mu);
     cred_entry_t *free_slot = NULL;
     const cred_entry_t *hit = NULL;
@@ -224,8 +225,8 @@ static void qnx_fill_creds(qnx_ep_impl_t *e, int32_t scoid, qmp_rcv_info_t *info
     if (hit == NULL) {
         struct _client_info ci;
         memset(&ci, 0, sizeof(ci));
-        /* VERIFY(qnx8): V-QNX-014 — the secpol type id needs ConnectClientInfoExt with
-         * _NTO_CLIENTINFO_GETTYPEID; until that is verified on target, type_id stays 0. */
+        /* The secpol type id comes with every message in _msg_info.type_id, so no
+         * ConnectClientInfoExt (which allocates) is needed. VERIFY(qnx8): V-QNX-014 */
         if (ConnectClientInfo(scoid, &ci, 0) != EOK) {
             (void)pthread_mutex_unlock(&e->cred_mu);
             return; /* cred_valid stays 0; the ACL hook decides what to do */
@@ -234,7 +235,7 @@ static void qnx_fill_creds(qnx_ep_impl_t *e, int32_t scoid, qmp_rcv_info_t *info
         ent.pid = (int32_t)ci.pid;
         ent.uid = (int32_t)ci.cred.euid;
         ent.gid = (int32_t)ci.cred.egid;
-        ent.type_id = 0;
+        ent.type_id = type_id;
         if (free_slot != NULL) {
             *free_slot = ent; /* cache full: still answered, just not cached */
         }
@@ -361,7 +362,7 @@ static int qnx_receive(qmp_endpoint_t *ep_, void *buf, size_t cap, qmp_rcv_info_
          * explicitly by the core instead of being silently truncated (V-QNX-013). */
         info->dstmsglen = (uint32_t)mi.dstmsglen;
         info->pid = (int32_t)mi.pid;
-        qnx_fill_creds(e, mi.scoid, info);
+        qnx_fill_creds(e, mi.scoid, mi.type_id, info);
         return EOK;
     }
 }

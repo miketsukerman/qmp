@@ -42,3 +42,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "QNX")
   target_compile_definitions(qmp_bench_raw_flood_inversion PRIVATE _POSIX_C_SOURCE=200809L)
   qmp_set_warnings(qmp_bench_raw_flood_inversion)
 endif()
+
+# The same 16-byte call through the C stubs and through the C++ wrappers (overhead check).
+add_executable(qmp_bench_latency_cpp latency_cpp.cpp "${_bench_echo_src}")
+target_link_libraries(qmp_bench_latency_cpp PRIVATE qmp_gen_bench_echo)
+target_compile_features(qmp_bench_latency_cpp PRIVATE cxx_std_17)
+if(CMAKE_SYSTEM_NAME STREQUAL "QNX")
+  target_compile_definitions(qmp_bench_latency_cpp PRIVATE _QNX_SOURCE)
+else()
+  target_compile_definitions(qmp_bench_latency_cpp PRIVATE _POSIX_C_SOURCE=200809L)
+endif()
+qmp_set_warnings(qmp_bench_latency_cpp)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "QNX" AND QMP_BUILD_TESTS)
+  add_test(NAME bench_latency_cpp_smoke
+           COMMAND qmp_bench_latency_cpp --transport uds --calls 200 --warmup 10 --no-rt)
+endif()

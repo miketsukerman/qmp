@@ -25,3 +25,14 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "QNX")
     add_test(NAME joint_server_selftest COMMAND qmp_joint_server --selftest)
   endif()
 endif()
+
+# The control loop in C++ over the generated joint.qmp.hpp (C++17, no exceptions needed).
+add_executable(qmp_joint_control joint_control.cpp "${_joint_demo_src}")
+target_link_libraries(qmp_joint_control PRIVATE qmp_gen_joint_demo)
+target_compile_features(qmp_joint_control PRIVATE cxx_std_17)
+if(CMAKE_SYSTEM_NAME STREQUAL "QNX")
+  # <chrono>/<thread> of the QNX C++ library need the POSIX declarations that strict
+  # -std=c++17 hides.
+  target_compile_definitions(qmp_joint_control PRIVATE _QNX_SOURCE)
+endif()
+qmp_set_warnings(qmp_joint_control)

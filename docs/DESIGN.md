@@ -60,7 +60,7 @@ Layering inside one process, top to bottom. Each layer only calls the one below 
 | Layer | Language | Depends on | Notes |
 |-------|----------|-----------|-------|
 | user code | C or C++ | generated bindings | handlers run on libqmp worker threads at inherited priority |
-| `joint.qmp.hpp` (not implemented) | C++17 header-only | `joint.qmp.h` | wraps the **same** structs; no copies |
+| `joint.qmp.hpp` | C++17 header-only | `joint.qmp.h`, `include/qmp/cpp/qmp.hpp` | wraps the **same** structs; no copies |
 | `joint.qmp.h/.c` | C11 | `include/qmp/*.h` | ids, POD structs, stubs, dispatch table, reflection blob |
 | libqmp core | C11 | libc only | header codec, dispatch, subscription registry, deferred pool, versioning, errors |
 | libqmp transport | C11 | QNX libc (`<sys/neutrino.h>`, `<sys/dispatch.h>`) | one of: qnx, uds (bench/host tests only, **no priority inheritance**, ADR-004), fake (tests) |
@@ -527,13 +527,14 @@ configuration is `qmp_server_cfg_t` in `<qmp/qmp_server.h>`: transport, `nthread
 listen flags, the work buffer, the deferred pool, the `acl_check`, `on_cancel` and
 `on_client_gone` callbacks and the topic storage.
 
-### 4.2 C++ wrapper `joint.qmp.hpp` (excerpt) — not implemented
+### 4.2 C++ wrapper `joint.qmp.hpp` (excerpt)
 
-Design only: the generator does not emit `*.qmp.hpp` and `include/qmp/cpp/` does not exist.
+Generated next to the C files since 0.3.15, on top of the hand-written
+`include/qmp/cpp/qmp.hpp`. Header-only, C++17, no exceptions, no RTTI, no heap; the payload
+types are aliases of the C structs, so a C peer and a C++ peer exchange the same bytes.
 
 ```cpp
-// SPDX-License-Identifier: Apache-2.0  — header-only, C++17, no exceptions, no RTTI, no heap
-#include <qmp/cpp/qmp.hpp>      // qmp::Result<T>, qmp::Status, qmp::Client, qmp::Server, qmp::Subscription
+#include <qmp/cpp/qmp.hpp>      // qmp::Status, Result<T>, Client, Server, Subscription<T>, Callback
 #include "joint.qmp.h"
 
 namespace demo::joint::v1 {
@@ -542,37 +543,31 @@ using SetTargetRequest = ::demo_joint_v1_SetTargetRequest;   // SAME structs, no
 using SetTargetReply   = ::demo_joint_v1_SetTargetReply;
 using JointState       = ::demo_joint_v1_JointState;
 
-class JointProxy {
+class JointProxy : public qmp::Client {          // owns a qmp_client_t; the destructor disconnects
 public:
-    static qmp::Result<JointProxy> connect(uint16_t instance = 0, const qmp::ClientConfig& = {});
-    JointProxy(JointProxy&&) noexcept; JointProxy& operator=(JointProxy&&) noexcept;   // RAII: disconnect
-    ~JointProxy();
+    qmp::Status connect(uint16_t instance_id = 0, const qmp::ClientConfig& = {}) noexcept;
 
     qmp::Result<SetTargetReply> SetTarget(const SetTargetRequest&, qmp::CallOptions = {}) noexcept;
-    qmp::Status                 Stop() noexcept;
+    qmp::Status                 Stop(qmp::CallOptions = {}) noexcept;            // one-way
     qmp::Result<JointState>     GetState(qmp::CallOptions = {}) noexcept;
 
-    // callback invoked from poll(); F must be trivially relocatable and fit qmp::Callback's 32-byte SBO
-    template <class F>
-    qmp::Result<qmp::Subscription> subscribeStateChanged(F&& on_sample) noexcept;
-
-    qmp::Status poll(std::chrono::nanoseconds timeout) noexcept;   // drives callbacks + reconnect
-    qmp::ConnectionState state() const noexcept;
-private:
-    qmp::Client client_;   // wraps qmp_client_t storage
+    using StateChangedSubscription = qmp::Subscription<JointState>;
+    qmp::Status subscribeStateChanged(StateChangedSubscription&,
+                                      StateChangedSubscription::Handler) noexcept;
+    // inherited: poll(timeout), reconnect(), connected(), server_generation(), close(), raw()
 };
 
 class JointSkeleton {
 public:
-    explicit JointSkeleton(qmp::Server& s);          // registers ops table bound to *this
-    virtual ~JointSkeleton();
-    // Return qmp::Status::ok(), qmp::Status::app(UCode), qmp::Status::deferred(), or qmp::Status::errno_(E)
-    virtual qmp::Status SetTarget(qmp::Request& req, const SetTargetRequest& in, SetTargetReply& out) = 0;
+    // Status::ok(), ::app(ucode), ::errno_(e) or ::deferred()
+    virtual qmp::Status SetTarget(qmp::Request&, const SetTargetRequest& in, SetTargetReply& out) = 0;
     virtual void        Stop(const qmp::RequestInfo&) = 0;
-    virtual qmp::Status GetState(qmp::Request& req, JointState& out) = 0;
+    virtual qmp::Status GetState(qmp::Request&, JointState& out) = 0;
     virtual void        onCancel(qmp::Request&) noexcept {}
-    virtual void        onClientGone(pid_t) noexcept {}
+    virtual void        onClientGone(int32_t pid) noexcept {}
 
+    static void bind(qmp::ServerConfig&) noexcept;       // routes on_cancel / on_client_gone here
+    qmp::Status registerOn(qmp::Server&, uint16_t instance_id = 0) noexcept;
     qmp::Status publishStateChanged(const JointState&) noexcept;
     static qmp::Status replySetTarget(qmp::Request&, const SetTargetReply&, int32_t ucode = 0) noexcept;
     static qmp::Status replyGetState (qmp::Request&, const JointState&,     int32_t ucode = 0) noexcept;
@@ -581,10 +576,30 @@ public:
 }  // namespace demo::joint::v1
 ```
 
-`qmp::Result<T>`: `{ int err; int32_t ucode; T value; }` with `ok()`, `operator bool`,
-`value()`, `error()`; `T` is the C POD so `Result` is itself trivially copyable.
-`qmp::Status` is `{int err; int32_t ucode;}` plus a `deferred` tag. `qmp::Subscription` is a
-move-only RAII owner of a `qmp_sub_t` that unsubscribes in its destructor.
+`qmp::Status` carries the transport's errno (`err()`), the handler's application status
+(`ucode()`) and, for handlers, a `deferred` tag; `qmp::Result<T>` is a `Status` plus the
+reply struct and stays trivially copyable. The skeleton's virtual methods are reached
+through static trampolines in the C ops table, which map the returned `Status` to
+`QMP_HANDLED` with `*status`, `QMP_DEFERRED`, or the errno.
+
+Where the implementation differs from the first design, and why:
+
+* **Not movable, no `Result<Proxy>` factory.** `Client`, `Server` and `Subscription<T>` hold
+  the C object's storage, and the runtime keeps pointers into it (mutexes, the subscription
+  table). Moving them would need a heap allocation or a relocatable C object. They are
+  declared in place and connected with a member function instead.
+* **The subscription is an object the caller owns.** `Subscription<T>` contains the runtime
+  state and the sample buffer, so subscribing allocates nothing. Its destructor
+  unsubscribes; it must be destroyed before its proxy.
+* **Callbacks are bounded.** `qmp::Callback` stores a trivially copyable callable of at most
+  32 bytes (a function pointer, or a lambda capturing a few pointers). Anything larger is
+  a compile error, not a hidden allocation.
+* **`poll(timeout)` keeps the C meaning of zero**, which is to wait without limit.
+* **Handlers must not throw.** The trampolines are `noexcept`, because an exception cannot
+  cross the C frames of the runtime; a throwing handler ends the process.
+
+`runtime/tests/test_cpp.cpp` runs the interop matrix (C or C++ client against C or C++
+server) over every transport of the build, on the target over native message passing too.
 
 ---
 

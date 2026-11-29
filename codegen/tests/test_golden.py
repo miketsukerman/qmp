@@ -10,10 +10,10 @@ import pytest
 
 from .conftest import GOLDEN, GenResult
 
-EXPECTED_FILES = ("joint.qmp.h", "joint.qmp.c", "joint.reflect.json")
+EXPECTED_FILES = ("joint.qmp.h", "joint.qmp.c", "joint.qmp.hpp", "joint.reflect.json")
 
 
-def test_generates_exactly_three_files(joint: GenResult) -> None:
+def test_generates_exactly_these_files(joint: GenResult) -> None:
     assert sorted(joint.files) == sorted(EXPECTED_FILES)
 
 

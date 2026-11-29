@@ -4,8 +4,8 @@
 
 Usage: bench/plot_latency.py bench/results/<build id>/latency.csv [--svg FILE]
 
-Prints the run conditions and two tables on stdout (round trip by payload size, 1 kHz
-caller under load) and writes latency-size.svg next to the CSV (or --svg FILE): median
+Prints the run conditions and three tables on stdout (round trip by payload size, C stubs
+against C++ wrappers, 1 kHz caller under load) and writes latency-size.svg next to the CSV (or --svg FILE): median
 and p99.9 round-trip time against payload size, one line pair per transport, both axes
 logarithmic. Standard library only.
 """
@@ -55,6 +55,20 @@ def rtt_table(rows: list[dict[str, str]]) -> str:
             f"| {r['transport']} | {size_name(int(r['size_bytes']))} | {r['calls']} | "
             f"{fmt(r['p50_ns'])} | {fmt(r['p99_ns'])} | {fmt(r['p999_ns'])} | {fmt(r['max_ns'])} | "
             f"{int(r['calls_per_s']):,} | {fmt(r['cpu_ns_per_call'])} |"
+        )
+    return "\n".join(out)
+
+
+def wrapper_table(rows: list[dict[str, str]]) -> str:
+    out = [
+        "| Transport | Client and server | Calls | Median | p99 | p99.9 | CPU per call |",
+        "|-----------|-------------------|-------|--------|-----|-------|--------------|",
+    ]
+    for r in rows:
+        side = "C++ wrappers" if r["label"].endswith("-cpp") else "C stubs"
+        out.append(
+            f"| {r['transport']} | {side} | {r['calls']} | {fmt(r['p50_ns'])} | "
+            f"{fmt(r['p99_ns'])} | {fmt(r['p999_ns'])} | {fmt(r['cpu_ns_per_call'])} |"
         )
     return "\n".join(out)
 
@@ -156,11 +170,14 @@ def main() -> int:
     if not rows:
         print(f"plot: no rows in {args.csv}", file=sys.stderr)
         return 1
-    rtt = [r for r in rows if "-rtt-" in r["label"]]
+    cmp = [r for r in rows if r["label"].endswith(("-c", "-cpp"))]
+    rtt = [r for r in rows if "-rtt-" in r["label"] and r not in cmp]
     jit = [r for r in rows if "-jit-" in r["label"]]
     print("\n".join(f"- {n}" for n in notes))
     if rtt:
         print("\n" + rtt_table(rtt))
+    if cmp:
+        print("\n" + wrapper_table(cmp))
     if jit:
         print("\n" + jitter_table(jit))
     if rtt:

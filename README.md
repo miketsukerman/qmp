@@ -124,7 +124,7 @@ only). Details and sequence diagrams: [docs/DESIGN.md](docs/DESIGN.md).
 
 | Area | State |
 |------|-------|
-| `protoc-gen-qmp` | sync and one-way methods: validated schema → C11 layouts with static asserts, ids, UUri constants, client stubs, ops table, reflection JSON. C++17 wrappers (`*.qmp.hpp`) and secpol emitter: not yet |
+| `protoc-gen-qmp` | sync and one-way methods: validated schema → C11 layouts with static asserts, ids, UUri constants, client stubs, ops table, reflection JSON, the per-method `allow_types` check, and C++17 wrappers (`*.qmp.hpp`: a typed Proxy and Skeleton over the same structs). A secpol policy emitter: not yet |
 | `libqmp` core | header codec, UCode mapping, dispatch, version handshake, caller-provided storage; deferred replies (fixed pool), one-way calls, client timeouts with in-flight cancellation, disconnect/server-death lifecycle with reconnect, `acl_check` hook on kernel credentials; topics (notify-then-pull, LATEST/QUEUE with loss accounting, resubscribe on restart) |
 | transports | `fake` (in-process, host tests, mirrors documented 8.0 kernel semantics); QNX native (`name_attach`, `MsgSendv`, unblock/disconnect pulses, registered events); `uds` (`AF_UNIX`/`SOCK_SEQPACKET`, host default, also built on QNX) for benchmarks and host integration tests only — **no priority inheritance** (ADR-004) |
 | tools | `qmpctl list \| describe \| uri \| stats \| call \| subscribe`: C++17, links only the C ABI, no generated code — every generated service serves its own reflection JSON (`QMP_OP_REFLECT`, ADR-010) and qmpctl converts JSON ⇄ fixed-layout payloads from it ([Codelab 04](docs/codelab/04-inspect-with-qmpctl.md)) |
@@ -132,7 +132,7 @@ only). Details and sequence diagrams: [docs/DESIGN.md](docs/DESIGN.md).
 | tests | 138 GoogleTest cases: 102 in `qmp_core_tests` (22 over UDS, including two-process kill -9 scenarios) and 36 in `qmpctl_tests` (JSON codec checked against generated structs; commands run against live servers) + `joint_server --selftest` (host) + 63 codegen pytest cases, asan/ubsan/tsan clean |
 | on target | RPi5, build `163d6295f965` (2026-11-29, version 0.3.14): 102/102 `qmp_core_tests` cases (22 over UDS), 35 `qmpctl_tests` cases on the native transport, 23/23 `scripts/target-smoke.sh` scenarios (four of them through `qmpctl`), including the one-way `Stop` whose handler runs at the server's own priority 10 for a priority-30 caller; `scripts/target-demo.sh` with the priority-8 flooder: 500 updates per second with none dropped, `kill -9`, reconnect, 500 per second again; `scripts/target-secpol-check.sh`: `(qmp.allow_types)` enforced per method for real policy types; `bench/run-latency.sh` completed at build `7c3075c37df4`. Earlier evidence: build `41d4bc624bb6` was built from a fresh clone by the steps in this README; 97/97 with UBSan at build `6a20d54a805b`; `qmp_qnx_probe` passes all of its kernel checks; Build `45191631ff46` (version 0.3.3): `scripts/target-demo.sh` over `qnx` and `uds`: 500 updates per second with none dropped, `kill -9` of the server, automatic reconnect and resubscribe, 500 per second again. Build `3527c7ed29fb` (version 0.3.1): `qmpctl_tests` 33/33 runnable on the native transport. Build `9598188d39ac` (version 0.3.0): `qmpctl_tests` 34/34 over UDS. Wire compatibility with the last pre-versioning build `3cd249234123` checked in both directions over the native transport (old server with new `qmpctl` and client, new server with old `qmpctl` and client). Build `a4230da3880c`: joint demo over `--transport uds` and `qnx`; results recorded in [docs/VERIFY.md](docs/VERIFY.md). Latency figures are not published here until the licence terms for publishing benchmarks have been checked |
 | bench | `bench/prio_inversion.c`: a priority-30 caller, a priority-10 server and a priority-15 CPU hog on one core, over native message passing, native without inheritance and UDS; `bench/run.sh` runs it on the board, `bench/plot.py` makes the table and chart; `bench/latency.c`: round-trip time at 16 B to 64 KiB, throughput, CPU time per call and jitter of a 1 kHz caller under a hog and flood clients, both transports (`bench/run-latency.sh`, `bench/plot_latency.py`); method and reading guide in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
-| not done | secpol policy generation from `qmp.allow_types` (the per-method check itself is generated and enforced, DESIGN §7), the uProtocol `UTransport` adapter, C++17 wrappers and a shared-memory bulk path are designed in DESIGN.md but not implemented |
+| not done | secpol policy generation from `qmp.allow_types` (the per-method check itself is generated and enforced, DESIGN §7), the uProtocol `UTransport` adapter and a shared-memory bulk path are designed in DESIGN.md but not implemented |
 
 ## Versioning
 
@@ -222,7 +222,7 @@ cd codegen
 python3 -m pytest tests -q            # goldens, one fixture per validation error, C11/C++17 compile
 ruff check . && ruff format --check . && mypy --strict protoc_gen_qmp tests
 cd ..
-clang-format --dry-run -Werror $(git ls-files 'include/**/*.h' 'runtime/**/*.[ch]' 'runtime/**/*.cpp' 'examples/**/*.c' 'bench/**/*.c' 'tools/**/*.c' 'tools/**/*.[ch]pp')
+clang-format --dry-run -Werror $(git ls-files 'include/**/*.h' 'include/**/*.hpp' 'runtime/**/*.[ch]' 'runtime/**/*.cpp' 'examples/**/*.c' 'examples/**/*.cpp' 'bench/**/*.c' 'bench/**/*.cpp' 'tools/**/*.c' 'tools/**/*.[ch]pp')
 clang-tidy -p build/host-debug runtime/core/*.c runtime/transport/fake/*.c runtime/transport/uds/*.c
 cppcheck --quiet --error-exitcode=1 --enable=warning,performance,portability --std=c11 \
          -Iinclude runtime/core runtime/transport/fake runtime/transport/uds examples/joint_demo/joint_server.c
@@ -283,7 +283,9 @@ updates dropped and the longest gap once per second. After 4 s the script kills 
 with `-9` and restarts it 2 s later; the client reconnects and resubscribes by itself and
 the readout returns to 500 Hz. A priority-8 `qmp_joint_client flood`, the dashboard that
 polls too eagerly, calls `GetState` back to back through the whole run and must reconnect
-after the restart too (`QMP_DEMO_FLOOD=0` leaves it out). The script checks each of those steps and ends with
+after the restart too (`QMP_DEMO_FLOOD=0` leaves it out). `qmp_joint_control`, the control
+loop written in C++ against the generated `joint.qmp.hpp`, commands the joint at 1 kHz at
+priority 30 and prints its call latency once per second (`QMP_DEMO_CONTROL=0` leaves it out). The script checks each of those steps and ends with
 `DEMO PASSED`.
 
 ### Priority-inversion benchmark
@@ -329,11 +331,11 @@ use the host tsan preset).
 idl/                  qmp/options.proto (ext. 50000–50999), examples/demo/joint
 third_party/up-spec/  pinned uProtocol protos (v1.5.8, Apache-2.0) — see PIN.md
 codegen/              protoc-gen-qmp (Python ≥ 3.10, Jinja2) + golden tests
-include/qmp/          public C ABI headers
+include/qmp/          public C ABI headers; cpp/qmp.hpp: the header-only C++17 layer (Result, Status, Client, Server, Subscription)
 runtime/core/         libqmp, OS-independent C11
 runtime/transport/    fake (host tests), qnx (target), uds (bench/host tests only, no priority inheritance)
 runtime/tests/        GoogleTest suites over the fake and uds transports
-examples/joint_demo/  qmp_joint_server / qmp_joint_client: Joint actuator service in C
+examples/joint_demo/  qmp_joint_server / qmp_joint_client: Joint actuator service in C; qmp_joint_control: the control loop in C++
                       (--selftest on host; publisher/subscriber modes for topics)
 examples/smoke/       qmp_smoke: hand-written service for target edge-case scenarios
 tools/qmpctl/         qmpctl: list/describe/uri/stats/call/subscribe from reflection data (C++17, C ABI only)

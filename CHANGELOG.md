@@ -13,6 +13,23 @@ While the version is 0.y.z, a breaking change bumps the minor number.
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-11-29
+
+Wire version 1 · reflection version 1
+
+### Added
+- C++17 layer. `include/qmp/cpp/qmp.hpp` (header-only, no exceptions, no heap):
+  `qmp::Status`, `Result<T>`, `Client`, `Server`, `Subscription<T>`, `Callback`, `Request`.
+  `protoc-gen-qmp` now also emits `<stem>.qmp.hpp` with a typed `<Service>Proxy` and
+  `<Service>Skeleton` over the same C structs.
+- Interop tests: C or C++ client against C or C++ server over every transport of the
+  build (`runtime/tests/test_cpp.cpp`).
+- `qmp_joint_control`: the demo's control loop in C++ (1 kHz `SetTarget`, `StateChanged`
+  feedback, latency readout per second, reconnect). `scripts/target-demo.sh` runs it at
+  priority 30.
+- `bench/latency_cpp.cpp`: the 16-byte call through the C stubs and through the C++
+  wrappers; `bench/run-latency.sh` and `bench/plot_latency.py` include it.
+
 ## [0.3.14] - 2026-11-29
 
 Wire version 1 · reflection version 1

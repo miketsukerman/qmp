@@ -81,6 +81,7 @@ function(qmp_add_service)
   set(_outputs
     "${ARG_OUT_DIR}/${_proto_stem}.qmp.h"
     "${ARG_OUT_DIR}/${_proto_stem}.qmp.c"
+    "${ARG_OUT_DIR}/${_proto_stem}.qmp.hpp"
     "${ARG_OUT_DIR}/${_proto_stem}.reflect.json")
   file(GLOB_RECURSE _plugin_sources CONFIGURE_DEPENDS
     "${PROJECT_SOURCE_DIR}/codegen/protoc_gen_qmp/*.py"

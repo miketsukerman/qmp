@@ -274,6 +274,31 @@ def _service_ctx(
                 "notification": t.notification,
             }
         )
+    # C++ layer (<stem>.qmp.hpp): short aliases for the payload structs of this service.
+    # Two messages with the same last name component keep their C names instead.
+    short_to_c: dict[str, set[str]] = {}
+    for fq, c_name in [
+        *((mc["input"], mc["in"]) for mc in methods),
+        *((mc["output"], mc["out"]) for mc in methods),
+        *((tc["message"], tc["c_type"]) for tc in topics),
+    ]:
+        if c_name:
+            short_to_c.setdefault(fq.rsplit(".", 1)[-1], set()).add(c_name)
+
+    def cpp_alias(fq: str, c_name: str | None) -> str | None:
+        if not c_name:
+            return None
+        short = fq.rsplit(".", 1)[-1]
+        return short if len(short_to_c[short]) == 1 else f"::{c_name}"
+
+    cpp_aliases = sorted(
+        (short, next(iter(c_names))) for short, c_names in short_to_c.items() if len(c_names) == 1
+    )
+    for mc in methods:
+        mc["in_cpp"] = cpp_alias(mc["input"], mc["in"])
+        mc["out_cpp"] = cpp_alias(mc["output"], mc["out"])
+    for tc in topics:
+        tc["cpp"] = cpp_alias(tc["message"], tc["c_type"])
     # qmp.allow_types: the unique type names of the service, and per restricted method the
     # indices of its names in that list (generated <svc>_allow_types_check()).
     allow_names: list[str] = []
@@ -313,6 +338,7 @@ def _service_ctx(
         "methods": methods,
         "sync_methods": [m for m in methods if not m["oneway"]],
         "topics": topics,
+        "cpp_aliases": cpp_aliases,
         "allow_names": allow_names,
         "allow_rules": allow_rules,
         "struct_groups": struct_groups,
@@ -396,7 +422,7 @@ def _c_byte_array(data: bytes, per_line: int = 16) -> list[str]:
 
 
 def generate_file(universe: Universe, fm: FileModel, flat: bool) -> list[Output]:
-    """Render .qmp.h, .qmp.c and .reflect.json for one validated file."""
+    """Render .qmp.h, .qmp.c, .qmp.hpp and .reflect.json for one validated file."""
     table = LayoutTable(universe)
     emitted: set[str] = set()
     services = [_service_ctx(s, universe, table, emitted) for s in fm.services]
@@ -421,6 +447,8 @@ def generate_file(universe: Universe, fm: FileModel, flat: bool) -> list[Output]
         "package": fm.package,
         "guard": guard,
         "header_name": header_name,
+        "cpp_namespace": "::".join(fm.package.split(".")) if fm.package else "",
+        "cpp_guard": guard[: -len("_QMP_H")] + "_QMP_HPP",
         "services": services,
         "reflect_lines": _c_byte_array(reflect_bytes),
         "reflect_len": len(reflect_bytes),
@@ -429,5 +457,6 @@ def generate_file(universe: Universe, fm: FileModel, flat: bool) -> list[Output]
     return [
         Output(f"{base}.qmp.h", _ENV.get_template("service.qmp.h.j2").render(**ctx)),
         Output(f"{base}.qmp.c", _ENV.get_template("service.qmp.c.j2").render(**ctx)),
+        Output(f"{base}.qmp.hpp", _ENV.get_template("service.qmp.hpp.j2").render(**ctx)),
         Output(f"{base}.reflect.json", reflect_json),
     ]

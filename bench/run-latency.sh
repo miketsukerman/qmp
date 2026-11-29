@@ -5,6 +5,8 @@
 # Runs, every one pinned to a single CPU with `on -C`, for the qnx and the uds transport:
 #   rtt-<size>          100 000 back-to-back echo calls at 16 B, 1 KiB, 16 KiB and 64 KiB:
 #                       round-trip percentiles, throughput and CPU time per call
+#   rtt-16-c, -cpp      the 16 B call through the C stubs and through the C++ wrappers
+#                       (bench/latency_cpp.cpp), to show what the C++ layer costs
 #   jit-quiet           16 B call at about 1 kHz, nothing else running
 #   jit-hog             ... with a priority-15 CPU hog (20 ms bursts, 5 ms idle)
 #   jit-flood           ... with K priority-8 clients calling the same server back to back
@@ -42,7 +44,9 @@ div=1
 [ "${1:-}" = "quick" ] && div=20
 local_bin="$QMP_BUILD_DIR/bench/qmp_bench_latency"
 BIN="$QMP_TARGET_DIR/qmp_bench_latency"
-if [ ! -f "$local_bin" ]; then
+local_cpp="$QMP_BUILD_DIR/bench/qmp_bench_latency_cpp"
+BINCPP="$QMP_TARGET_DIR/qmp_bench_latency_cpp"
+if [ ! -f "$local_bin" ] || [ ! -f "$local_cpp" ]; then
     echo "error: binary not found: $local_bin (configure with -DQMP_BUILD_BENCH=ON)" >&2
     exit 2
 fi
@@ -52,10 +56,12 @@ SSH_OPTS="-o LogLevel=ERROR"
 # shellcheck disable=SC2029,SC2086
 t() { ssh $SSH_OPTS "$QMP_TARGET" "$@"; }
 
-t "mkdir -p '$QMP_TARGET_DIR'; slay -f -9 qmp_bench_latency 2>/dev/null; true" || true
+t "mkdir -p '$QMP_TARGET_DIR'; slay -f -9 qmp_bench_latency qmp_bench_latency_cpp 2>/dev/null; true" || true
 # shellcheck disable=SC2086
 scp -q $SSH_OPTS "$local_bin" "$QMP_TARGET:$BIN.new"
-t "mv -f '$BIN.new' '$BIN' && chmod +x '$BIN'"
+# shellcheck disable=SC2086
+scp -q $SSH_OPTS "$local_cpp" "$QMP_TARGET:$BINCPP.new"
+t "mv -f '$BIN.new' '$BIN' && mv -f '$BINCPP.new' '$BINCPP' && chmod +x '$BIN' '$BINCPP'"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
@@ -89,12 +95,15 @@ bench_flags=$(awk '/^build bench\/CMakeFiles\/qmp_bench_latency.dir\/latency.c.o
 } > "$csv"
 t "'$BIN' --csv-header" >> "$csv"
 
+summary() { # prints one line per CSV row in $tmp/row
+    awk -F, '{printf "%-22s size=%-6s p50=%sns p99=%sns p99.9=%sns max=%sns calls/s=%s cpu/call=%sns\n", $1, $6, $21, $23, $24, $25, $29, $30}' "$tmp/row"
+}
 run() { # $1 = label, $2.. = benchmark arguments
     _label=$1
     shift
     if t "on -C $CPU '$BIN' --csv --label $_label $*" > "$tmp/row" 2> "$tmp/err"; then
         cat "$tmp/row" >> "$csv"
-        awk -F, '{printf "%-22s size=%-6s p50=%sns p99=%sns p99.9=%sns max=%sns calls/s=%s cpu/call=%sns\n", $1, $6, $21, $23, $24, $25, $29, $30}' "$tmp/row"
+        summary
     else
         echo "FAILED: $_label: $(cat "$tmp/err")" >&2
         echo "# FAILED: $_label" >> "$csv"
@@ -108,6 +117,17 @@ for tr in qnx uds; do
     for size in 16 1024 16384 65536; do
         run "$tr-rtt-$size" --transport "$tr" --size "$size" --calls "$n_rtt" --warmup 1000
     done
+done
+for tr in qnx uds; do
+    if t "on -C $CPU '$BINCPP' --csv --transport $tr --calls $n_rtt --warmup 1000" \
+        > "$tmp/row" 2> "$tmp/err"; then
+        cat "$tmp/row" >> "$csv"
+        summary
+    else
+        echo "FAILED: $tr-rtt-16-c/cpp: $(cat "$tmp/err")" >&2
+        echo "# FAILED: $tr-rtt-16-c/cpp" >> "$csv"
+        fails=$((fails + 1))
+    fi
 done
 for tr in qnx uds; do
     j="--transport $tr --size 16 --calls $n_jit --warmup 200 --period-us 1000"

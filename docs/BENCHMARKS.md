@@ -12,6 +12,7 @@ minutes.
 | Question | Program | Runner | Output |
 |----------|---------|--------|--------|
 | Round-trip time against payload size, throughput, CPU time per call | `bench/latency.c` | `bench/run-latency.sh` | `latency.csv` |
+| The same call through the C stubs and through the C++ wrappers | `bench/latency_cpp.cpp` | `bench/run-latency.sh` | `latency.csv` |
 | Jitter of a 1 kHz caller under CPU load and under flood clients | `bench/latency.c` | `bench/run-latency.sh` | `latency.csv` |
 | Priority inversion: one caller, one hog, with and without inheritance | `bench/prio_inversion.c` | `bench/run.sh` | `summary.txt`, `<run>.ns` |
 | The flood scenario with raw kernel calls, without libqmp | `bench/raw_flood_inversion.c` | by hand | one line |
@@ -60,10 +61,19 @@ A single synchronous caller on one CPU is the worst case for throughput and the 
 case for latency. It says what one call costs, not how many calls a multi-core server can
 absorb.
 
+## What the C++ layer costs
+
+`bench/latency_cpp.cpp` makes the 16-byte call twice in one process: through the generated
+C stub against a C ops table (`<transport>-rtt-16-c`), and through `EchoProxy` against an
+`EchoSkeleton` (`<transport>-rtt-16-cpp`). The wrappers are inline functions around the C
+calls and add one virtual call on the server side, so the two rows should agree to within
+the noise of the measurement. `plot_latency.py` prints them as their own table.
+
 ## Jitter under load
 
-The same 16-byte call, made about once per millisecond (the period is jittered by ±50 %
-from a fixed seed, so that calls sample every phase of the hog's cycle), 20 000 times, in
+The same 16-byte call at a nominal 1 kHz (the period is jittered by ±50 % from a fixed
+seed, so that calls sample every phase of the hog's cycle; with the 1 ms system tick this
+comes to about 650 calls per second), 20 000 times, in
 four situations per transport:
 
 | Label | Load on the same CPU |
@@ -145,4 +155,3 @@ or repeat the run:
   costs somewhat more.
 - The UDS numbers describe io-sock's `AF_UNIX` on this image with the socket buffers
   libqmp asks for (V-QNX-049). They are not a statement about sockets in general.
-- The C++ wrapper overhead run is added together with the C++ layer.

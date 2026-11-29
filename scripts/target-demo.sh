@@ -6,7 +6,9 @@
 #   t = 0 s   qmp_joint_server --publish-ms 2 starts; qmp_joint_client monitor prints one
 #             line per second: update rate, updates dropped, longest gap between updates.
 #             A priority-8 "dashboard" (qmp_joint_client flood) calls GetState back to
-#             back for the whole run, through the kill and the restart
+#             back for the whole run, through the kill and the restart, and the C++
+#             control loop (qmp_joint_control, priority 30) commands the joint at 1 kHz
+#             and prints its call latency once per second
 #   t = 4 s   the server is killed with -9 mid-stream
 #   t = 6 s   a new server starts; the client reconnects and resubscribes by itself
 #   t = 12 s  the monitor ends
@@ -14,7 +16,8 @@
 # PASS needs all of: a steady second at 500 Hz (+-1 %) before the kill, the client noticing
 # the server's death, a reconnect to a new server generation, and 500 Hz (+-1 %) again in
 # the last second, while the flooder kept calling (it must get through after the restart
-# too). QMP_DEMO_FLOOD=0 runs the demo without the flooder.
+# too) and the control loop made its calls in the last second. QMP_DEMO_FLOOD=0 runs the
+# demo without the flooder, QMP_DEMO_CONTROL=0 without the control loop.
 #
 # Usage:   QMP_TARGET=qnxuser@192.168.1.50 scripts/target-demo.sh [qnx|uds]
 #
@@ -34,9 +37,11 @@ QMP_BUILD_DIR="${QMP_BUILD_DIR:-build/qnx-aarch64le}"
 QMP_TARGET_DIR="${QMP_TARGET_DIR:-/tmp/qmp}"
 JSRV="$QMP_TARGET_DIR/qmp_joint_server"
 JCLI="$QMP_TARGET_DIR/qmp_joint_client"
+JCTL="$QMP_TARGET_DIR/qmp_joint_control"
+local_jctl="$QMP_BUILD_DIR/examples/joint_demo/qmp_joint_control"
 local_jsrv="$QMP_BUILD_DIR/examples/joint_demo/qmp_joint_server"
 local_jcli="$QMP_BUILD_DIR/examples/joint_demo/qmp_joint_client"
-for f in "$local_jsrv" "$local_jcli"; do
+for f in "$local_jsrv" "$local_jcli" "$local_jctl"; do
     if [ ! -f "$f" ]; then
         echo "error: binary not found: $f (build the qnx preset with -DQMP_BUILD_EXAMPLES=ON)" >&2
         exit 2
@@ -56,8 +61,8 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-t "mkdir -p '$QMP_TARGET_DIR'; slay -f -9 qmp_joint_server qmp_joint_client 2>/dev/null; true" || true
-for pair in "$local_jsrv:$JSRV" "$local_jcli:$JCLI"; do
+t "mkdir -p '$QMP_TARGET_DIR'; slay -f -9 qmp_joint_server qmp_joint_client qmp_joint_control 2>/dev/null; true" || true
+for pair in "$local_jsrv:$JSRV" "$local_jcli:$JCLI" "$local_jctl:$JCTL"; do
     # shellcheck disable=SC2086
     scp -q $SSH_OPTS "${pair%%:*}" "$QMP_TARGET:${pair##*:}.new"
     t "mv -f '${pair##*:}.new' '${pair##*:}' && chmod +x '${pair##*:}'"
@@ -79,6 +84,12 @@ if [ "${QMP_DEMO_FLOOD:-1}" != "0" ]; then
     FPID=$(t "on -p 8 '$JCLI' --transport $TRANSPORT flood 11 > '$flog' 2>&1 & echo \$!" | tr -d '\r')
     PIDS="$PIDS $FPID"
     echo "--- low-priority flooder started (pid $FPID, priority 8)"
+fi
+klog="$QMP_TARGET_DIR/demo-control.log"
+if [ "${QMP_DEMO_CONTROL:-1}" != "0" ]; then
+    KPID=$(t "'$JCTL' --transport $TRANSPORT --seconds 11 --prio 30 > '$klog' 2>&1 & echo \$!" | tr -d '\r')
+    PIDS="$PIDS $KPID"
+    echo "--- C++ control loop started (pid $KPID, priority 30, 1 kHz)"
 fi
 sleep 4
 echo "--- kill -9 server (pid $SPID)"
@@ -120,6 +131,22 @@ if [ "${QMP_DEMO_FLOOD:-1}" != "0" ]; then
         echo "MISS: flooder ran throughout and reconnected after the restart"
         rc=1
     fi
+fi
+if [ "${QMP_DEMO_CONTROL:-1}" != "0" ]; then
+    i=0
+    while [ "$i" -lt 10 ] && ! t "grep -Eq '^(PASS|FAIL) control' '$klog'"; do
+        i=$((i + 1))
+        sleep 1
+    done
+    t "cat '$klog'" || true
+    for want in 'control: server gone' 'control: reconnect -> 0 ' '^PASS control'; do
+        if t "grep -Eq '$want' '$klog'"; then
+            echo "ok:   control loop: $want"
+        else
+            echo "MISS: control loop: $want"
+            rc=1
+        fi
+    done
 fi
 if [ "$rc" -eq 0 ]; then echo "DEMO PASSED"; else echo "DEMO FAILED"; fi
 exit "$rc"

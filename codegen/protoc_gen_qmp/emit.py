@@ -250,6 +250,7 @@ def _service_ctx(
                 "in_size": size_of(meth.input_type),
                 "out_size": size_of(meth.output_type),
                 "in_validator": bool(in_st and in_st.checks),
+                "out_validate": f"{out_st.c_name}_validate" if out_st and out_st.checks else None,
                 "input": meth.input_type.lstrip("."),
                 "output": meth.output_type.lstrip("."),
                 "allow_types": meth.allow_types,
@@ -266,6 +267,9 @@ def _service_ctx(
                 "uuri": uuri(svc.service_id, 0, svc.ver_major, t.topic_id),
                 "message": t.resolved_message.lstrip("."),
                 "c_type": table.structs[t.resolved_message].c_name,
+                "validate": f"{table.structs[t.resolved_message].c_name}_validate"
+                if table.structs[t.resolved_message].checks
+                else None,
                 "size": size_of(t.resolved_message),
                 "mode": t.mode,
                 "mode_enum": "QMP_TOPIC_QUEUE" if t.mode == "QUEUE" else "QMP_TOPIC_LATEST",

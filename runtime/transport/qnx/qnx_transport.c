@@ -268,12 +268,12 @@ static int32_t qnx_drop_creds(qnx_ep_impl_t *e, int32_t scoid) {
 static int qnx_handle_pulse(qnx_ep_impl_t *e, const struct _pulse *p, qmp_rcv_info_t *info) {
     switch (p->code) {
     case _PULSE_CODE_DISCONNECT:
-        /* Once per client process when its last connection goes (V-QNX-004).
-         * ConnectDetach here; the core releases its per-process state. */
+        /* Once per client process when its last connection goes (V-QNX-004). The core
+         * releases its per-process state and then calls qnx_release_client(), which
+         * detaches: until then the kernel cannot hand this scoid to a new client. */
         info->kind = QMP_RCV_DISCONNECT;
         info->scoid = p->scoid;
         info->pid = qnx_drop_creds(e, p->scoid);
-        (void)ConnectDetach(p->scoid);
         return EOK;
     case _PULSE_CODE_UNBLOCK:
         /* The pulse value carries the rcvid of the blocked client (64-bit).
@@ -302,6 +302,11 @@ static int qnx_handle_pulse(qnx_ep_impl_t *e, const struct _pulse *p, qmp_rcv_in
         info->scoid = p->scoid;
         return EOK;
     }
+}
+
+static void qnx_release_client(qmp_endpoint_t *ep_, int32_t scoid) {
+    (void)ep_;
+    (void)ConnectDetach(scoid);
 }
 
 static int qnx_receive(qmp_endpoint_t *ep_, void *buf, size_t cap, qmp_rcv_info_t *info) {
@@ -630,6 +635,7 @@ static const qmp_transport_t g_qnx = {
     qnx_event_register,
     qnx_event_unregister,
     qnx_deliver,
+    qnx_release_client,
 };
 
 const qmp_transport_t *qmp_transport_qnx(void) {

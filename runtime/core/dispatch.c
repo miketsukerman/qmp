@@ -634,7 +634,8 @@ void qmp_server_on_unblock(qmp_server_impl_t *s, int64_t rcvid) {
 
 void qmp_server_on_disconnect(qmp_server_impl_t *s, int32_t scoid, int32_t pid) {
     /* The client process is gone: its rcvids are dead, so cancel without MsgError. The
-     * transport has already detached the connection (ConnectDetach on QNX). */
+     * transport keeps the scoid reserved until release_client() below, so nothing a new
+     * client does can be mistaken for the old one's state while it is dropped here. */
     qmp_topic_drop_scoid(s, scoid); /* its subscriptions and event handles die with it */
     for (;;) {
         qmp_req_impl_t *r = claim_parked(s, 0, 0, scoid);
@@ -656,6 +657,9 @@ void qmp_server_on_disconnect(qmp_server_impl_t *s, int32_t scoid, int32_t pid) 
         }
     }
     (void)pthread_mutex_unlock(&s->pool_mu);
+    if (s->tr->release_client != NULL) {
+        s->tr->release_client(&s->ep, scoid);
+    }
     if (s->on_client_gone != NULL) {
         s->on_client_gone(s->ctx, pid);
     }

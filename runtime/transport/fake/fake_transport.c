@@ -799,6 +799,7 @@ static const qmp_transport_t g_fake = {
     fake_event_register,
     fake_event_unregister,
     fake_deliver,
+    NULL, /* release_client: nothing to detach in-process */
 };
 
 const qmp_transport_t *qmp_transport_fake(void) {

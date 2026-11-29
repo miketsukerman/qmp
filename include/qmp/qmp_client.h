@@ -93,7 +93,8 @@ int qmp_client_reconnect(qmp_client_t *c);
  * close. Opens the private notification channel on first use. Only new updates are
  * delivered: the cursor starts at the server's current sequence number.
  * Returns EOK, ENOTCONN, ENOSYS (transport has no notification support), EAGAIN (client
- * or server subscription table full), ENOENT (unknown topic). Blocking: yes (one call). */
+ * or server subscription table full), ENOENT (unknown topic), EEXIST (this client already
+ * subscribes to the topic), EACCES (refused by the server's ACL hook). Blocking: yes (one call). */
 int qmp_client_subscribe(qmp_client_t *c, uint16_t topic_id, void *sample_buf, size_t sample_cap,
                          qmp_sub_cb_t cb, void *ctx, qmp_sub_t *sub);
 

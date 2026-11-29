@@ -1172,6 +1172,7 @@ static const qmp_transport_t g_uds = {
     uds_event_register,
     uds_event_unregister,
     uds_deliver,
+    NULL, /* release_client: a connection id is never handed out twice (gen) */
 };
 
 const qmp_transport_t *qmp_transport_uds(void) {

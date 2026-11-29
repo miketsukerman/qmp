@@ -392,32 +392,33 @@ TEST_F(TopicsQueue, SlowPollerCatchesUpAcrossPulseLoss) {
 }
 
 TEST_F(TopicsQueue, SubscriptionTableFullIsEAGAIN) {
-    qmp_client_t a;
-    qmp_client_t b;
-    qmp_client_t d;
-    connect(a);
-    connect(b);
-    connect(d);
-    alignas(8) QSample bufs[QMP_SERVER_MAX_SUBS + 1]{};
-    qmp_sub_t subs[QMP_SERVER_MAX_SUBS + 1]{};
-    for (int i = 0; i < QMP_CLIENT_MAX_SUBS; i++) {
-        ASSERT_EQ(qmp_client_subscribe(&a, kQTopic, &bufs[i], sizeof(QSample), record_q, nullptr,
-                                       &subs[i]),
-                  EOK);
-        ASSERT_EQ(qmp_client_subscribe(&b, kQTopic, &bufs[8 + i], sizeof(QSample), record_q,
-                                       nullptr, &subs[8 + i]),
-                  EOK);
+    /* A client holds one subscription per topic (0.4.0), so the 16 server slots are filled
+     * by eight clients on the service's two topics. */
+    constexpr int kClients = QMP_SERVER_MAX_SUBS / 2;
+    static qmp_client_t cl[kClients + 1];
+    alignas(8) static QSample bufs[QMP_SERVER_MAX_SUBS + 1];
+    static qmp_sub_t subs[QMP_SERVER_MAX_SUBS + 1];
+    const uint16_t topics[2] = {kQTopics[0].id, kQTopics[1].id};
+    for (int i = 0; i < kClients; i++) {
+        connect(cl[i]);
+        for (int t = 0; t < 2; t++) {
+            ASSERT_EQ(qmp_client_subscribe(&cl[i], topics[t], &bufs[2 * i + t], sizeof(QSample),
+                                           record_q, nullptr, &subs[2 * i + t]),
+                      EOK);
+        }
     }
+    connect(cl[kClients]);
     /* 16 server slots are taken: the bound is an explicit error, not a silent drop. */
-    EXPECT_EQ(
-        qmp_client_subscribe(&d, kQTopic, &bufs[16], sizeof(QSample), record_q, nullptr, &subs[16]),
-        EAGAIN);
-    ASSERT_EQ(qmp_client_close(&a), EOK); /* frees 8 server slots */
-    EXPECT_EQ(
-        qmp_client_subscribe(&d, kQTopic, &bufs[16], sizeof(QSample), record_q, nullptr, &subs[16]),
-        EOK);
-    EXPECT_EQ(qmp_client_close(&b), EOK);
-    EXPECT_EQ(qmp_client_close(&d), EOK);
+    EXPECT_EQ(qmp_client_subscribe(&cl[kClients], kQTopic, &bufs[16], sizeof(QSample), record_q,
+                                   nullptr, &subs[16]),
+              EAGAIN);
+    ASSERT_EQ(qmp_client_close(&cl[0]), EOK); /* frees 2 server slots */
+    EXPECT_EQ(qmp_client_subscribe(&cl[kClients], kQTopic, &bufs[16], sizeof(QSample), record_q,
+                                   nullptr, &subs[16]),
+              EOK);
+    for (int i = 1; i <= kClients; i++) {
+        EXPECT_EQ(qmp_client_close(&cl[i]), EOK);
+    }
 }
 
 TEST_F(TopicsQueue, UnsubscribeRacesAPublisher) {
@@ -488,6 +489,61 @@ TEST_F(TopicsQueue, UnknownTopicIsRejected) {
     int32_t rc = qmp_client_subscribe(&c, 0x9999, &buf, sizeof(buf), record_q, nullptr, &sub);
     EXPECT_EQ(rc, ENOENT);
     EXPECT_EQ(qmp_server_publish(&server_, 0x9999, &buf, sizeof(buf)), ENOENT);
+    EXPECT_EQ(qmp_client_close(&c), EOK);
+}
+
+// ---- 0.4.0: one subscription per topic and client; samples are bounds-checked ------------
+TEST_F(TopicsLatest, SecondSubscriptionToTheSameTopicIsEEXIST) {
+    qmp_client_t c;
+    connect(c);
+    std::vector<Update> got;
+    demo_joint_v1_Joint_StateChanged_sub_t sub{};
+    demo_joint_v1_Joint_StateChanged_sub_t again{};
+    ASSERT_EQ(demo_joint_v1_Joint_subscribe_StateChanged(&c, &sub, record_state, &got), EOK);
+    EXPECT_EQ(demo_joint_v1_Joint_subscribe_StateChanged(&c, &again, record_state, &got), EEXIST);
+    // Another topic, and the same topic again after unsubscribing, are fine.
+    demo_joint_v1_Joint_StateLog_sub_t log{};
+    EXPECT_EQ(demo_joint_v1_Joint_subscribe_StateLog(&c, &log, record_state, &got), EOK);
+    EXPECT_EQ(demo_joint_v1_Joint_unsubscribe_StateChanged(&c, &sub), EOK);
+    EXPECT_EQ(demo_joint_v1_Joint_subscribe_StateChanged(&c, &again, record_state, &got), EOK);
+    EXPECT_EQ(qmp_client_close(&c), EOK);
+}
+
+TEST_F(TopicsLatest, SampleWithALengthBeyondItsBoundIsNotHandedOut) {
+    qmp_client_t c;
+    connect(c);
+    std::vector<Update> got;
+    demo_joint_v1_Joint_StateChanged_sub_t sub{};
+    ASSERT_EQ(demo_joint_v1_Joint_subscribe_StateChanged(&c, &sub, record_state, &got), EOK);
+    demo_joint_v1_JointState bad = state_at(1);
+    bad.mode.len = 200; // max_len is 16: a buggy or hostile publisher
+    ASSERT_EQ(demo_joint_v1_Joint_publish_StateChanged(&server_, &bad), EOK);
+    ASSERT_EQ(qmp_client_poll(&c, kPollMs), EOK);
+    EXPECT_TRUE(got.empty());
+    demo_joint_v1_JointState good = state_at(2);
+    ASSERT_EQ(demo_joint_v1_Joint_publish_StateChanged(&server_, &good), EOK);
+    ASSERT_EQ(qmp_client_poll(&c, kPollMs), EOK);
+    ASSERT_EQ(got.size(), 1u);
+    EXPECT_EQ(got[0].state.seq, 2u);
+    EXPECT_EQ(qmp_client_close(&c), EOK);
+}
+
+int get_state_with_bad_length(void *, qmp_req_t *, demo_joint_v1_JointState *out, int32_t *st) {
+    out->seq = 1;
+    out->mode.len = 200; // beyond max_len 16
+    *st = 0;
+    return QMP_HANDLED;
+}
+
+TEST_F(TopicsLatest, ReplyWithALengthBeyondItsBoundIsEPROTO) {
+    stop();
+    ops_.GetState = get_state_with_bad_length;
+    start();
+    qmp_client_t c;
+    connect(c);
+    demo_joint_v1_JointState st{};
+    int32_t status = -1;
+    EXPECT_EQ(demo_joint_v1_Joint_GetState(&c, &st, &status), EPROTO);
     EXPECT_EQ(qmp_client_close(&c), EOK);
 }
 

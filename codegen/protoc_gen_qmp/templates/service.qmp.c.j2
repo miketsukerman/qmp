@@ -198,8 +198,19 @@ int {{ svc.prefix }}_connect(qmp_client_t *c, uint16_t instance_id,
 {% for m in svc.sync_methods %}
 int {{ svc.prefix }}_{{ m.name }}_ex({{ m.params | wrap }},
     const qmp_call_opts_t *opts) {
+{% if m.out_validate %}
+    int rc = qmp_client_call(c, {{ svc.macro }}_M_{{ m.upper }}, {{ m.call_req }}, {{ m.call_rep }},
+                             status, opts);
+    /* The reply is untrusted too: a length or count beyond its bound is a protocol error,
+     * never something the caller indexes with. */
+    if (rc == EOK && *status == 0 && {{ m.out_validate }}(rep) != EOK) {
+        return EPROTO;
+    }
+    return rc;
+{% else %}
     return qmp_client_call(c, {{ svc.macro }}_M_{{ m.upper }}, {{ m.call_req }}, {{ m.call_rep }},
                            status, opts);
+{% endif %}
 }
 
 int {{ svc.prefix }}_{{ m.name }}({{ m.params | wrap }}) {
@@ -226,6 +237,11 @@ static void {{ svc.prefix }}_tr_topic_{{ t.name }}(void *ctx, const void *sample
     if (len != sizeof({{ t.c_type }}) || s->cb == NULL) {
         return; /* size mismatch: drop rather than hand out a short sample */
     }
+{% if t.validate %}
+    if ({{ t.validate }}(sample) != EOK) {
+        return; /* a length or count beyond its bound: drop, never hand it out */
+    }
+{% endif %}
     s->cb(s->ctx, (const {{ t.c_type }} *)sample, seq, dropped);
 }
 

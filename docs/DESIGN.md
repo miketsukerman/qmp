@@ -305,10 +305,11 @@ re-subscribes automatically (V-QNX-046).
  client B (crashes)             K                               server worker
    process exits               │ all coids of B closed
                                │ ~~► _PULSE_CODE_DISCONNECT{scoid} once per client process
-                               │                                 ConnectDetach(scoid)
                                │                                 for subs where sub.scoid==scoid: remove
                                │                                 for deferred req where req.scoid==scoid:
-                               │                                     ops->on_cancel(ctx, req); release slot
+                               │                                     cfg.on_cancel(ctx, req); release slot
+                               │                                 ConnectDetach(scoid)  (last: only now may
+                               │                                     the kernel reuse the scoid, 0.4.0)
                                │                                 shm handles of pid: shm_revoke (stretch)
 ```
 

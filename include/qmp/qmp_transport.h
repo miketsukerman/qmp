@@ -126,6 +126,13 @@ typedef struct qmp_transport {
      * the subscriber or its registration is gone (caller drops the subscription). */
     int (*deliver)(qmp_endpoint_t *ep, int64_t rcvid, const uint8_t *blob, size_t len,
                    int64_t value);
+
+    /* Server, optional (NULL = nothing to do). Called by the core after it handled a
+     * QMP_RCV_DISCONNECT for scoid and dropped every subscription and parked request of
+     * that client. Only now may the transport let the id be reused (QNX: ConnectDetach):
+     * done earlier, a new client could be given the same scoid and lose its fresh state
+     * to the cleanup of the old one. Added in 0.4.0, at the end of the table. */
+    void (*release_client)(qmp_endpoint_t *ep, int32_t scoid);
 } qmp_transport_t;
 
 /* In-process transport for unit tests (runtime/transport/fake). Thread-safe. */

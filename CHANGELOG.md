@@ -13,6 +13,31 @@ While the version is 0.y.z, a breaking change bumps the minor number.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
+Wire version 1 · reflection version 1
+
+The three review findings that change an interface. Generated code must be regenerated
+(the generated header refuses to compile against another minor version); 0.3.x and 0.4.0
+processes still talk to each other, the wire protocol is unchanged.
+
+### Changed
+- `qmp_client_subscribe()` returns `EEXIST` when the client already subscribes to the
+  topic. One subscription per topic and client; another client, or the same topic after
+  unsubscribing, is fine.
+- Generated client stubs bounds-check what the server sent: a reply whose string length or
+  repeated count exceeds its bound returns `EPROTO`, and such a topic sample is dropped
+  instead of being handed to the callback. Until now only the server checked its input.
+- `qmp_transport_t` has one more, optional entry at its end, `release_client`. The server
+  core calls it after it dropped a disconnected client's subscriptions and parked requests,
+  and only then does the QNX transport call `ConnectDetach`. Before, the scoid could be
+  given to a new client while the old one's state was still being dropped. Out-of-tree
+  transports must add the member (`NULL` is fine).
+
+### Removed
+- The `on_cancel` and `on_client_gone` members of generated ops tables. They were never
+  called; use the callbacks in `qmp_server_cfg_t`.
+
 ## [0.3.16] - 2026-11-29
 
 Wire version 1 · reflection version 1

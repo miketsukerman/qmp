@@ -382,9 +382,11 @@ int qmp_client_subscribe(qmp_client_t *c, uint16_t topic_id, void *sample_buf, s
     }
     int slot = -1;
     for (unsigned i = 0; i < QMP_CLIENT_MAX_SUBS; i++) {
-        if (ci->subs[i] == NULL) {
+        if (ci->subs[i] != NULL && ci->subs[i]->topic_id == topic_id) {
+            return EEXIST; /* one subscription per topic and client */
+        }
+        if (slot < 0 && ci->subs[i] == NULL) {
             slot = (int)i;
-            break;
         }
     }
     if (slot < 0) {

@@ -49,6 +49,10 @@ const char kUsage[] =
     "  list                              services registered on this node\n"
     "  describe <service> [name]         interface of a service, or of one of its methods,\n"
     "                                    topics or messages\n"
+    "  uri <service> [name]              uProtocol URI of a service and its methods and\n"
+    "                                    topics, or of one method or topic\n"
+    "  stats <service>                   counters of a running service: calls, errors,\n"
+    "                                    subscribers, uptime\n"
     "  call <service> <method> [args]    call a method and print the reply as JSON\n"
     "  subscribe <service> <topic>       print every update as one JSON line\n"
     "\n"
@@ -566,6 +570,125 @@ Json raw_messages(const Doc &doc, const std::vector<std::string> &names) {
         out[n] = doc.raw["messages"][n];
     }
     return out;
+}
+
+// uProtocol URIs (UUri) as the generator derived them from the uprotocol options: the
+// service's own, then one line per method and topic; or just the one that was named.
+int cmd_uri(const Options &opt, Io &io) {
+    if (opt.positional.empty() || opt.positional.size() > 2) {
+        io.err << "usage: qmpctl uri <service> [method|topic]\n";
+        return kExitUsage;
+    }
+    Session s;
+    if (!resolve(opt, opt.positional[0], s, io)) {
+        return kExitFailed;
+    }
+    const Service &svc = *s.svc;
+    if (opt.positional.size() == 2) {
+        const std::string &what = opt.positional[1];
+        const Method *m = svc.find_method(what);
+        const Topic *t = m == nullptr ? svc.find_topic(what) : nullptr;
+        if (m == nullptr && t == nullptr) {
+            io.err << "qmpctl: " << svc.name << " has no method or topic '" << what << "'\n";
+            return kExitFailed;
+        }
+        const std::string &uuri = m != nullptr ? m->uuri : t->uuri;
+        if (opt.json) {
+            Json j = Json::object();
+            j["name"] = m != nullptr ? m->name : t->name;
+            j["kind"] = m != nullptr ? "method" : "topic";
+            j["uuri"] = uuri;
+            io.out << dump(j, opt.pretty) << "\n";
+        } else {
+            io.out << uuri << "\n";
+        }
+        return kExitOk;
+    }
+    if (opt.json) {
+        Json j = Json::object();
+        j["service"] = svc.uuri;
+        j["methods"] = Json::object();
+        j["topics"] = Json::object();
+        for (const Method &m : svc.methods) {
+            j["methods"][m.name] = m.uuri;
+        }
+        for (const Topic &t : svc.topics) {
+            j["topics"][t.name] = t.uuri;
+        }
+        io.out << dump(j, opt.pretty) << "\n";
+        return kExitOk;
+    }
+    size_t width = svc.uuri.size();
+    for (const Method &m : svc.methods) {
+        width = std::max(width, m.uuri.size());
+    }
+    for (const Topic &t : svc.topics) {
+        width = std::max(width, t.uuri.size());
+    }
+    auto col = [width](const std::string &text) {
+        return text + std::string(width - text.size() + 2, ' ');
+    };
+    io.out << col(svc.uuri) << "service " << svc.name << "\n";
+    for (const Method &m : svc.methods) {
+        io.out << col(m.uuri) << "method  " << m.name << "\n";
+    }
+    for (const Topic &t : svc.topics) {
+        io.out << col(t.uuri) << "topic   " << t.name << "\n";
+    }
+    return kExitOk;
+}
+
+// Counters the server keeps (QMP_OP_STATS). They are read live from the service, so a
+// --reflect file alone is not enough.
+int cmd_stats(const Options &opt, Io &io) {
+    if (opt.positional.size() != 1) {
+        io.err << "usage: qmpctl stats <service>\n";
+        return kExitUsage;
+    }
+    Session s;
+    if (!resolve(opt, opt.positional[0], s, io)) {
+        return kExitFailed;
+    }
+    qmp_stats_t st;
+    const int rc = qmp_client_stats(&s.client, &st);
+    if (rc == ENOSYS) {
+        io.err << "qmpctl: " << s.ep.path()
+               << " does not report statistics (its runtime is older than 0.3.12)\n";
+        return kExitFailed;
+    }
+    if (rc != EOK) {
+        io.err << "qmpctl: stats " << s.ep.path() << ": " << std::strerror(rc) << "\n";
+        return kExitFailed;
+    }
+    if (opt.json) {
+        Json j = Json::object();
+        j["endpoint"] = s.ep.path();
+        j["uptime_ms"] = st.uptime_ns / kNsPerMs;
+        j["calls"] = st.calls;
+        j["errors"] = st.errors;
+        j["denied"] = st.denied;
+        j["control"] = st.control;
+        j["published"] = st.published;
+        j["subscribers"] = st.subscribers;
+        j["inflight"] = st.inflight;
+        j["deferred"] = st.deferred;
+        j["generation"] = st.generation;
+        j["threads"] = st.nthreads;
+        io.out << dump(j, opt.pretty) << "\n";
+        return kExitOk;
+    }
+    const uint64_t up_ms = st.uptime_ns / kNsPerMs;
+    io.out << "service " << s.svc->name << "  " << s.ep.path() << "  (transport "
+           << opt.transport_name << ")\n"
+           << "  uptime       " << up_ms / 1000U << "." << (up_ms % 1000U) / 100U << " s"
+           << "  (generation " << st.generation << ", " << st.nthreads << " threads)\n"
+           << "  calls        " << st.calls << "\n"
+           << "  errors       " << st.errors << "  (" << st.denied << " denied by the ACL)\n"
+           << "  control      " << st.control << "\n"
+           << "  published    " << st.published << "\n"
+           << "  subscribers  " << st.subscribers << "\n"
+           << "  in flight    " << st.inflight << "  (" << st.deferred << " deferred)\n";
+    return kExitOk;
 }
 
 int cmd_describe(const Options &opt, Io &io) {
@@ -1104,6 +1227,12 @@ int run(const std::vector<std::string> &args, std::istream &in, std::ostream &ou
     }
     if (command == "describe") {
         return cmd_describe(opt, io);
+    }
+    if (command == "stats") {
+        return cmd_stats(opt, io);
+    }
+    if (command == "uri") {
+        return cmd_uri(opt, io);
     }
     if (command == "call") {
         return cmd_call(opt, io);

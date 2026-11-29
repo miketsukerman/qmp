@@ -317,6 +317,68 @@ TEST_F(Cli, DescribeServiceByNameAndById) {
     }
 }
 
+TEST_F(Cli, UriOfServiceMethodAndTopic) {
+    Result r = ctl({"uri", "Kitchen", "--json"});
+    ASSERT_EQ(r.code, 0) << r.err;
+    const Json j = Json::parse(r.out);
+    ASSERT_TRUE(j["service"].is_string());
+    const std::string svc_uri = j["service"].get<std::string>();
+    EXPECT_FALSE(svc_uri.empty());
+    ASSERT_TRUE(j["methods"].contains("Echo"));
+    ASSERT_TRUE(j["topics"].contains("Tick"));
+    const std::string echo = j["methods"]["Echo"].get<std::string>();
+    const std::string tick = j["topics"]["Tick"].get<std::string>();
+    EXPECT_NE(echo, svc_uri);
+    EXPECT_NE(echo, tick);
+
+    r = ctl({"uri", "Kitchen"});
+    ASSERT_EQ(r.code, 0) << r.err;
+    EXPECT_EQ(r.out.rfind(svc_uri, 0), 0u) << r.out;
+    EXPECT_TRUE(contains(r.out, "service Kitchen\n")) << r.out;
+    EXPECT_TRUE(contains(r.out, echo)) << r.out;
+    EXPECT_TRUE(contains(r.out, "method  Echo\n")) << r.out;
+    EXPECT_TRUE(contains(r.out, "topic   Tick\n")) << r.out;
+
+    r = ctl({"uri", "Kitchen", "Echo"});
+    ASSERT_EQ(r.code, 0) << r.err;
+    EXPECT_EQ(r.out, echo + "\n");
+    r = ctl({"uri", "0777", "0x8001"});
+    ASSERT_EQ(r.code, 0) << r.err;
+    EXPECT_EQ(r.out, tick + "\n");
+    r = ctl({"uri", "Kitchen", "Tick", "--json"});
+    ASSERT_EQ(r.code, 0) << r.err;
+    EXPECT_EQ(Json::parse(r.out)["kind"], "topic");
+
+    r = ctl({"uri", "Kitchen", "Nope"});
+    EXPECT_EQ(r.code, 1);
+    EXPECT_TRUE(contains(r.err, "has no method or topic 'Nope'")) << r.err;
+    EXPECT_EQ(ctl({"uri"}).code, 2);
+}
+
+TEST_F(Cli, StatsFollowTheCalls) {
+    Result r = ctl({"stats", "Kitchen", "--json"});
+    ASSERT_EQ(r.code, 0) << r.err;
+    const Json before = Json::parse(r.out);
+    EXPECT_EQ(before["endpoint"], "qmp/0777-0000/v2");
+    EXPECT_EQ(before["errors"], 0);
+    ASSERT_EQ(ctl({"call", "Kitchen", "Ping"}).code, 0);
+    ASSERT_EQ(ctl({"call", "Kitchen", "Fail", "a=0"}).code, 0);
+    r = ctl({"stats", "Kitchen", "--json"});
+    ASSERT_EQ(r.code, 0) << r.err;
+    const Json after = Json::parse(r.out);
+    EXPECT_EQ(after["calls"].get<uint64_t>(), before["calls"].get<uint64_t>() + 2U);
+    EXPECT_GT(after["control"].get<uint64_t>(), before["control"].get<uint64_t>());
+    EXPECT_EQ(after["generation"], before["generation"]);
+
+    r = ctl({"stats", "Kitchen"});
+    ASSERT_EQ(r.code, 0) << r.err;
+    EXPECT_TRUE(contains(r.out, "service Kitchen  qmp/0777-0000/v2")) << r.out;
+    EXPECT_TRUE(contains(r.out, "  calls        ")) << r.out;
+    EXPECT_TRUE(contains(r.out, "  subscribers  0\n")) << r.out;
+    EXPECT_EQ(ctl({"stats"}).code, 2);
+    EXPECT_EQ(ctl({"stats", "Kitchen", "extra"}).code, 2);
+}
+
 TEST_F(Cli, DescribeJsonIsTheGeneratedReflectionDocument) {
     Result r = ctl({"describe", "Kitchen", "--json"});
     ASSERT_EQ(r.code, 0) << r.err;
@@ -724,7 +786,7 @@ TEST(CliUsage, HelpVersionAndErrors) {
     Result r = run({"--help"});
     EXPECT_EQ(r.code, 0);
     EXPECT_TRUE(contains(r.out, "usage: qmpctl"));
-    for (const char *cmd : {"list", "describe", "call", "subscribe"}) {
+    for (const char *cmd : {"list", "describe", "uri", "stats", "call", "subscribe"}) {
         EXPECT_TRUE(contains(r.out, std::string("  ") + cmd)) << cmd;
     }
     r = run({"--version"});

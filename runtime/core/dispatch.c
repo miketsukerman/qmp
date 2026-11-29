@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Request dispatch (runtime-c rules, step 4): validate everything before touching payload. */
 #include <string.h>
+#include <time.h>
 
 #include "internal.h"
 
@@ -44,6 +45,7 @@ int qmp_dispatch_lookup(const qmp_service_desc_t *desc, uint16_t instance_id, co
 }
 
 static void send_error(qmp_server_impl_t *s, int64_t rcvid, int err) {
+    QMP_COUNT(s->n_errors);
     int rc = s->tr->error(&s->ep, rcvid, err);
     if (rc != EOK && rc != ESRCH && rc != EBADF) {
         qmp_log("error(%lld, %d) failed: %d", (long long)rcvid, err, rc);
@@ -68,13 +70,58 @@ static int acl_denied(qmp_server_impl_t *s, const qmp_rcv_info_t *info, uint16_t
     }
     qmp_cred_t cred = {info->pid, info->cred_valid != 0 ? info->uid : -1,
                        info->cred_valid != 0 ? info->gid : -1, info->type_id};
-    return s->acl_check(s->ctx, &cred, resource_id) != EOK;
+    if (s->acl_check(s->ctx, &cred, resource_id) == EOK) {
+        return 0;
+    }
+    QMP_COUNT(s->n_denied);
+    return 1;
+}
+
+static void fill_stats(qmp_server_impl_t *s, qmp_stats_t *st) {
+    memset(st, 0, sizeof(*st));
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+        uint64_t now = (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+        st->uptime_ns = now > s->start_ns ? now - s->start_ns : 0;
+    }
+    st->calls = QMP_COUNTER_LOAD(s->n_calls);
+    st->errors = QMP_COUNTER_LOAD(s->n_errors);
+    st->denied = QMP_COUNTER_LOAD(s->n_denied);
+    st->control = QMP_COUNTER_LOAD(s->n_control);
+    st->published = QMP_COUNTER_LOAD(s->n_published);
+    st->generation = s->generation;
+    st->nthreads = s->nthreads;
+    (void)pthread_mutex_lock(&s->pool_mu);
+    for (unsigned i = 0; i < s->nthreads; i++) {
+        st->inflight += s->inflight[i].state == QMP_INFL_RUNNING;
+    }
+    for (size_t i = 0; i < s->pool_count; i++) {
+        st->deferred += s->pool[i].state == QMP_REQ_PARKED;
+    }
+    (void)pthread_mutex_unlock(&s->pool_mu);
+    if (s->subs != NULL) {
+        st->subscribers = qmp_topic_sub_count(s);
+    }
 }
 
 static void handle_control(qmp_server_impl_t *s, const qmp_rcv_info_t *info, const qmp_hdr_t *h,
                            const uint8_t *payload, uint8_t *rep) {
     qmp_hdr_t *rh = (qmp_hdr_t *)(void *)rep;
+    QMP_COUNT(s->n_control);
     switch (h->resource_id) {
+    case QMP_OP_STATS: {
+        if (h->payload_len != 0) {
+            send_error(s, info->rcvid, EINVAL);
+            return;
+        }
+        /* Replied from the stack, like REFLECT: the work buffer is sized for the
+         * interface's messages only. */
+        qmp_stats_t st;
+        fill_stats(s, &st);
+        qmp_hdr_init_reply(rh, h, 0, (uint32_t)sizeof(st));
+        send_reply(s, info->rcvid, rh, &st, sizeof(st));
+        return;
+    }
     case QMP_OP_HELLO: {
         if (h->payload_len != sizeof(qmp_hello_t)) {
             send_error(s, info->rcvid, EINVAL);
@@ -348,6 +395,7 @@ void qmp_server_dispatch(qmp_server_impl_t *s, const qmp_rcv_info_t *info, uint8
         fill_req(req, s, info, &h, 0, 0, NULL); /* already replied: not cancellable */
         req->state = QMP_REQ_ACTIVE;
         int32_t status = 0;
+        QMP_COUNT(s->n_calls);
         rc = m->handler(s->ops, s->ctx, &req_storage, in, NULL, &status);
         if (rc == QMP_DEFERRED) {
             qmp_log("one-way handler for 0x%04x returned QMP_DEFERRED; ignored",
@@ -395,6 +443,7 @@ void qmp_server_dispatch(qmp_server_impl_t *s, const qmp_rcv_info_t *info, uint8
         memset(out, 0, m->out_size); /* padding bytes are zero on the wire */
     }
     int32_t status = 0;
+    QMP_COUNT(s->n_calls);
     rc = m->handler(s->ops, s->ctx, (qmp_req_t *)(void *)req, in, out, &status);
     /* Only the owning worker ever replies through its slot: once the slot has left
      * RUNNING here, a late unblock pulse finds no match and is dropped. If a canceller

@@ -23,7 +23,7 @@ Raspberry Pi 5 running QNX SDP 8.0.
 | **A service is a `.proto` file** | Methods, one-way methods and topics with uProtocol ids. `protoc-gen-qmp` turns it into C11 structs with fixed layouts, typed client stubs, a server ops table and a reflection document. No serialization step at run time. |
 | **Calls are kernel message passes** | A call is one `MsgSendv`; the handler runs on a server thread that the kernel has raised to the caller's priority. Timeouts, cancellation of a running handler, client death and server death with reconnect are handled by the runtime and tested on the board. |
 | **Topics without server-to-client sends** | The server never blocks on a subscriber: it delivers a registered pulse and the subscriber pulls the sample (`LATEST` or a bounded `QUEUE`), with every lost update counted. |
-| **A tool that needs no generated code** | `qmpctl list`, `describe`, `call` and `subscribe` work against any running service, because each service serves its own description. |
+| **A tool that needs no generated code** | `qmpctl list`, `describe`, `uri`, `stats`, `call` and `subscribe` work against any running service, because each service serves its own description. |
 | **Evidence, not assumptions** | 48 statements about QNX 8.0 behaviour are tracked in [docs/VERIFY.md](docs/VERIFY.md), each with its status; a probe program and 23 two-process scenarios check them on the Pi. Four assumptions about the kernel turned out to be wrong and the design was corrected. |
 
 ## See it run on a Raspberry Pi 5
@@ -127,7 +127,7 @@ only). Details and sequence diagrams: [docs/DESIGN.md](docs/DESIGN.md).
 | `protoc-gen-qmp` | sync and one-way methods: validated schema → C11 layouts with static asserts, ids, UUri constants, client stubs, ops table, reflection JSON. C++17 wrappers (`*.qmp.hpp`) and secpol emitter: not yet |
 | `libqmp` core | header codec, UCode mapping, dispatch, version handshake, caller-provided storage; deferred replies (fixed pool), one-way calls, client timeouts with in-flight cancellation, disconnect/server-death lifecycle with reconnect, `acl_check` hook on kernel credentials; topics (notify-then-pull, LATEST/QUEUE with loss accounting, resubscribe on restart) |
 | transports | `fake` (in-process, host tests, mirrors documented 8.0 kernel semantics); QNX native (`name_attach`, `MsgSendv`, unblock/disconnect pulses, registered events); `uds` (`AF_UNIX`/`SOCK_SEQPACKET`, host default, also built on QNX) for benchmarks and host integration tests only — **no priority inheritance** (ADR-004) |
-| tools | `qmpctl list \| describe \| call \| subscribe`: C++17, links only the C ABI, no generated code — every generated service serves its own reflection JSON (`QMP_OP_REFLECT`, ADR-010) and qmpctl converts JSON ⇄ fixed-layout payloads from it ([Codelab 04](docs/codelab/04-inspect-with-qmpctl.md)) |
+| tools | `qmpctl list \| describe \| uri \| stats \| call \| subscribe`: C++17, links only the C ABI, no generated code — every generated service serves its own reflection JSON (`QMP_OP_REFLECT`, ADR-010) and qmpctl converts JSON ⇄ fixed-layout payloads from it ([Codelab 04](docs/codelab/04-inspect-with-qmpctl.md)) |
 | examples | `qmp_joint_server` / `qmp_joint_client` (generated Joint bindings), `qmp_smoke` (hand-written service); two-process target scenarios in `scripts/target-smoke.sh` |
 | tests | 133 GoogleTest cases: 99 in `qmp_core_tests` (22 over UDS, including two-process kill -9 scenarios) and 34 in `qmpctl_tests` (JSON codec checked against generated structs; commands run against live servers) + `joint_server --selftest` (host) + 60 codegen pytest cases, asan/ubsan/tsan clean |
 | on target | RPi5, build `36777f6b027b` (2026-11-29, version 0.3.10; build `41d4bc624bb6` was built from a fresh clone by the steps in this README): 99/99 `qmp_core_tests` cases (22 over UDS, and 97/97 built with UBSan at build `6a20d54a805b`), `qmp_qnx_probe` passes all of its kernel checks, 23/23 `scripts/target-smoke.sh` scenarios (four of them through `qmpctl`), including the one-way `Stop` whose handler runs at the server's own priority 10 for a priority-30 caller; Build `45191631ff46` (version 0.3.3): `scripts/target-demo.sh` over `qnx` and `uds`: 500 updates per second with none dropped, `kill -9` of the server, automatic reconnect and resubscribe, 500 per second again. Build `3527c7ed29fb` (version 0.3.1): `qmpctl_tests` 33/33 runnable on the native transport. Build `9598188d39ac` (version 0.3.0): `qmpctl_tests` 34/34 over UDS. Wire compatibility with the last pre-versioning build `3cd249234123` checked in both directions over the native transport (old server with new `qmpctl` and client, new server with old `qmpctl` and client). Build `a4230da3880c`: joint demo over `--transport uds` and `qnx`; results recorded in [docs/VERIFY.md](docs/VERIFY.md). Latency figures are not published here until the licence terms for publishing benchmarks have been checked |
@@ -207,6 +207,8 @@ qmpctl list                                   # what is registered on this node
 qmpctl describe Joint                         # interface, read from the running service
 qmpctl call Joint SetTarget position_rad=1.5 max_velocity=2
 qmpctl call Joint GetState --pretty
+qmpctl uri Joint                              # uProtocol URIs of the service, methods and topics
+qmpctl stats Joint                            # calls, errors, subscribers, uptime of the running server
 qmpctl subscribe Joint StateChanged --count 3 # one JSON line per update
 ```
 
@@ -279,7 +281,9 @@ Walkthrough: [Codelab 02](docs/codelab/02-first-service-on-qnx.md).
 `StateChanged` at 500 Hz, and `qmp_joint_client monitor`, which prints the update rate, the
 updates dropped and the longest gap once per second. After 4 s the script kills the server
 with `-9` and restarts it 2 s later; the client reconnects and resubscribes by itself and
-the readout returns to 500 Hz. The script checks each of those steps and ends with
+the readout returns to 500 Hz. A priority-8 `qmp_joint_client flood`, the dashboard that
+polls too eagerly, calls `GetState` back to back through the whole run and must reconnect
+after the restart too (`QMP_DEMO_FLOOD=0` leaves it out). The script checks each of those steps and ends with
 `DEMO PASSED`.
 
 ### Priority-inversion benchmark
@@ -332,7 +336,7 @@ runtime/tests/        GoogleTest suites over the fake and uds transports
 examples/joint_demo/  qmp_joint_server / qmp_joint_client: Joint actuator service in C
                       (--selftest on host; publisher/subscriber modes for topics)
 examples/smoke/       qmp_smoke: hand-written service for target edge-case scenarios
-tools/qmpctl/         qmpctl: list/describe/call/subscribe from reflection data (C++17, C ABI only)
+tools/qmpctl/         qmpctl: list/describe/uri/stats/call/subscribe from reflection data (C++17, C ABI only)
 bench/                prio_inversion.c + run.sh + plot.py (priority inversion), latency.c + run-latency.sh + plot_latency.py (round trip, throughput, jitter), raw_flood_inversion.c; see docs/BENCHMARKS.md
 scripts/              target-run.sh, target-smoke.sh, target-demo.sh (SSH to the QNX board)
 cmake/                presets support, qnx-*.cmake toolchains, QmpCodegen.cmake

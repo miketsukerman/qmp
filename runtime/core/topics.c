@@ -171,6 +171,16 @@ int qmp_topic_pull(qmp_server_impl_t *s, uint32_t idx, uint64_t after_seq, qmp_p
     return EOK;
 }
 
+uint32_t qmp_topic_sub_count(qmp_server_impl_t *s) {
+    uint32_t n = 0;
+    (void)pthread_mutex_lock(&s->topic_mu);
+    for (unsigned i = 0; i < QMP_SERVER_MAX_SUBS; i++) {
+        n += sub_at(s, i)->sub_id != 0;
+    }
+    (void)pthread_mutex_unlock(&s->topic_mu);
+    return n;
+}
+
 int qmp_server_publish(qmp_server_t *s_, uint16_t topic_id, const void *sample, size_t len) {
     if (s_ == NULL || (sample == NULL && len != 0)) {
         return EINVAL;
@@ -202,6 +212,7 @@ int qmp_server_publish(qmp_server_t *s_, uint16_t topic_id, const void *sample, 
     } snap[QMP_SERVER_MAX_SUBS];
     unsigned nsnap = 0;
 
+    QMP_COUNT(s->n_published);
     (void)pthread_mutex_lock(&s->topic_mu);
     uint64_t seq = ts->next_seq++;
     uint8_t *slot = ts->slots + (size_t)((seq - 1) % ts->nslots) * ts->slot_stride;

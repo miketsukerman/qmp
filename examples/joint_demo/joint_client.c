@@ -17,6 +17,10 @@
  *   reconnect [MAX_S]      keep calling GetState; report every failure with its errno,
  *                          reconnect with backoff, exit 0 once the server generation
  *                          changed and a call succeeded (give up after MAX_S s, def. 60)
+ *   flood [SECONDS]        the "dashboard" that polls too eagerly: GetState back to back
+ *                          for SECONDS s (default 10), reconnecting when the server
+ *                          dies; prints the calls made and the rate. Run it at a low
+ *                          priority (`on -p 8`) next to a monitor or a control loop.
  *   subscribe [state|log] [N] [MAX_S] [SLOW_MS]
  *                          subscribe to a topic — state = StateChanged (LATEST), log =
  *                          StateLog (QUEUE depth 8) — and print one line per update
@@ -325,6 +329,43 @@ static int mode_reconnect(qmp_client_t *c, long max_s) {
     return ETIMEDOUT;
 }
 
+/* ---- flood: a low-priority client that calls as fast as it can -------------------------- */
+
+static int mode_flood(qmp_client_t *c, long seconds) {
+    if (seconds < 1 || seconds > 3600) {
+        fprintf(stderr, "joint_client: flood wants 1..3600 s\n");
+        return OUTCOME_USAGE;
+    }
+    const uint64_t t0 = now_ns();
+    const uint64_t deadline = t0 + (uint64_t)seconds * 1000000000ULL;
+    uint64_t calls = 0;
+    uint64_t failures = 0;
+    unsigned reconnects = 0;
+    while (now_ns() < deadline) {
+        demo_joint_v1_JointState st;
+        int32_t status = 0;
+        int rc = demo_joint_v1_Joint_GetState(c, &st, &status);
+        if (rc == EOK && status == 0) {
+            calls++;
+            continue;
+        }
+        failures++;
+        if (!qmp_client_is_connected(c)) {
+            LOGF("flood: server gone (rc=%d %s), reconnecting", rc, strerror(rc));
+            if (qmp_client_reconnect(c) == EOK) {
+                reconnects++;
+            }
+        } else {
+            msleep(10);
+        }
+    }
+    const uint64_t ms = (now_ns() - t0) / 1000000ULL;
+    printf("flood: calls=%" PRIu64 " failures=%" PRIu64 " reconnects=%u seconds=%ld rate=%" PRIu64
+           " calls/s\n",
+           calls, failures, reconnects, seconds, ms != 0 ? calls * 1000U / ms : 0U);
+    return calls > 0 ? EOK : EIO;
+}
+
 /* ---- subscribe: topic updates line by line (ADR-003 notify-then-pull) ----------------- */
 
 typedef struct sub_stats {
@@ -498,7 +539,7 @@ static int usage(const char *argv0) {
     fprintf(stderr,
             "usage: %s [--timeout MS] [--expect ERRNO] [--transport qnx|uds] once |"
             " stop | loop N [WARMUP] |"
-            " slow MS sleep|spin | late MS | reconnect [MAX_S] |"
+            " slow MS sleep|spin | late MS | reconnect [MAX_S] | flood [SECONDS] |"
             " subscribe [state|log] [N] [MAX_S] [SLOW_MS] |"
             " monitor [state|log] [SECONDS] [MIN_HZ]\n",
             argv0);
@@ -569,6 +610,8 @@ int main(int argc, char **argv) {
         outcome = mode_late(&c, atol(argv[i]));
     } else if (strcmp(mode, "reconnect") == 0) {
         outcome = mode_reconnect(&c, i < argc ? atol(argv[i]) : 60);
+    } else if (strcmp(mode, "flood") == 0) {
+        outcome = mode_flood(&c, i < argc ? atol(argv[i]) : 10);
     } else if (strcmp(mode, "subscribe") == 0) {
         outcome = mode_subscribe(
             &c, i < argc ? argv[i] : "state", i + 1 < argc ? atol(argv[i + 1]) : 10,

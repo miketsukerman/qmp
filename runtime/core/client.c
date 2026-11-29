@@ -553,6 +553,43 @@ int qmp_client_reflect(qmp_client_t *c, uint32_t offset, void *buf, size_t cap, 
     return EOK;
 }
 
+int qmp_client_stats(qmp_client_t *c, qmp_stats_t *out) {
+    qmp_client_impl_t *ci = (qmp_client_impl_t *)(void *)c;
+    if (c == NULL || out == NULL) {
+        return EINVAL;
+    }
+    memset(out, 0, sizeof(*out));
+    if (!ci->connected) {
+        return ENOTCONN;
+    }
+    /* Room for a later runtime that appends fields; only the known prefix is kept. */
+    uint8_t buf[sizeof(*out) + 184U];
+    qmp_hdr_t req_hdr;
+    qmp_hdr_t rep_hdr;
+    qmp_hdr_init(&req_hdr, ci->service_id, ci->instance_id, QMP_OP_STATS, ci->ver_major,
+                 ci->ver_minor, QMP_F_CONTROL, 0);
+    memset(&rep_hdr, 0, sizeof(rep_hdr));
+    qmp_iov_t siov[1] = {{&req_hdr, QMP_HDR_SIZE}};
+    qmp_iov_t riov[2] = {{&rep_hdr, QMP_HDR_SIZE}, {buf, sizeof(buf)}};
+    size_t reply_len = 0;
+    int rc = ci->tr->call(&ci->conn, siov, 1, riov, 2, ci->default_timeout_ns, &reply_len);
+    if (rc != EOK) {
+        return mark_dead_on(rc, ci);
+    }
+    if (reply_len == 0) {
+        reply_len = QMP_HDR_SIZE + (size_t)rep_hdr.payload_len;
+    }
+    rc = qmp_hdr_validate_reply(&rep_hdr, &req_hdr, reply_len, sizeof(buf));
+    if (rc != EOK) {
+        return rc;
+    }
+    if (rep_hdr.status != 0 || rep_hdr.payload_len < sizeof(*out)) {
+        return EPROTO;
+    }
+    memcpy(out, buf, sizeof(*out));
+    return EOK;
+}
+
 int qmp_client_is_connected(const qmp_client_t *c) {
     return c != NULL && cimpl(c)->connected;
 }

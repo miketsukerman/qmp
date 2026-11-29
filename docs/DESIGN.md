@@ -113,6 +113,7 @@ Control opcodes (`QMP_F_CONTROL` set; `resource_id` field):
 | `QMP_OP_UNSUBSCRIBE` | 3 | `qmp_unsubscribe_t {u32 sub_id; u8 pad[4];}` | empty |
 | `QMP_OP_PULL` | 4 | `qmp_pull_t {u16 topic_id; u8 pad[6]; u64 after_seq;}` — `after_seq` is the newest sequence the client has consumed; the source of truth (pulses are advisory, V-QNX-044) | `qmp_pull_reply_t {u64 seq; u64 dropped; u32 remaining; u32 count;}` + `count` (0 or 1 in v1) sample structs; `dropped` counts overwritten/overflowed updates, never hidden; `remaining > 0` ⇒ pull again |
 | `QMP_OP_REFLECT` | 5 | `qmp_reflect_t {u32 offset; u32 max_len;}` — a window of the service's reflection JSON (§3.9) | `qmp_reflect_reply_t {u32 total_len; u32 len;}` + `len` bytes (at most `QMP_REFLECT_CHUNK_MAX` = 4096, not NUL-terminated); `len == 0` at or past the end — or `MsgError(ENOSYS)` when the service carries no reflection data |
+| `QMP_OP_STATS` | 6 | empty | `qmp_stats_t` (72 bytes, §3.9), or `MsgError(ENOSYS)` from a runtime older than 0.3.12 |
 
 Payload rules (generator-enforced):
 
@@ -378,6 +379,12 @@ the C ABI and a running service — no generated code, no side file, no registry
   hook. It discloses the interface (names, ids, layouts), never data. SUBSCRIBE and PULL
   carry topic data and do go through the hook, with the topic id as the resource. Channel-level access
   is still governed by secpol `channel connect` rules.
+* `QMP_OP_STATS` (6, since 0.3.12) is the other tool opcode: an empty request, answered with
+  `qmp_stats_t` (72 bytes: uptime, calls, errors, ACL denials, control requests, samples
+  published, and the current subscribers, running handlers and parked requests). The
+  counters are relaxed atomics incremented on the call path and read one by one, so a
+  reply is not a consistent snapshot. Like REFLECT it bypasses `acl_check` and discloses
+  no payload data. A later runtime may append fields; clients read the prefix they know.
 * Tools only — it allocates nothing and takes no lock, but a control loop has no reason to
   call it.
 * A hand-written descriptor (`reflect_json == NULL`) and a runtime older than the opcode both

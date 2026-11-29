@@ -118,6 +118,11 @@ int qmp_client_poll(qmp_client_t *c, uint64_t timeout_ns);
 int qmp_client_reflect(qmp_client_t *c, uint32_t offset, void *buf, size_t cap, uint32_t *len,
                        uint32_t *total_len);
 
+/* ---- statistics (tools) --------------------------------------------------- */
+/* Read the server's counters into *out. Returns EOK, ENOTCONN, ENOSYS (the server's
+ * runtime predates the opcode), EPROTO, or a transport error. */
+int qmp_client_stats(qmp_client_t *c, qmp_stats_t *out);
+
 int qmp_client_is_connected(const qmp_client_t *c);
 uint32_t qmp_client_server_generation(const qmp_client_t *c);
 uint8_t qmp_client_server_minor(const qmp_client_t *c);

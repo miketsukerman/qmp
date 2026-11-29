@@ -491,6 +491,42 @@ TEST(E2ENoServer, TimeoutWhenNobodyReceives) {
     EXPECT_EQ(qmp_server_close(&s), EOK);
 }
 
+/* QMP_OP_STATS: the counters follow what the server did. */
+TEST_F(E2E, StatsCountCallsErrorsAndControlRequests) {
+    qmp_client_t c;
+    connect(c);
+    qmp_stats_t before{};
+    ASSERT_EQ(qmp_client_stats(&c, &before), EOK);
+    EXPECT_EQ(before.calls, 0u);
+    EXPECT_EQ(before.errors, 0u);
+    EXPECT_GE(before.control, 2u); /* HELLO and this STATS */
+    EXPECT_EQ(before.generation, qmp_server_generation(&server_));
+    EXPECT_EQ(before.nthreads, kThreads);
+    EXPECT_EQ(before.subscribers, 0u);
+    EXPECT_EQ(before.inflight, 0u);
+    EXPECT_EQ(before.deferred, 0u);
+
+    demo_joint_v1_SetTargetRequest req{0.5f, 1.0f};
+    demo_joint_v1_SetTargetReply rep{};
+    int32_t status = 0;
+    for (int i = 0; i < 5; i++) {
+        ASSERT_EQ(demo_joint_v1_Joint_SetTarget(&c, &req, &rep, &status), EOK);
+    }
+    /* An unknown method is answered with an error and is not a call. */
+    EXPECT_NE(qmp_client_call(&c, 0x7777, nullptr, 0, nullptr, 0, &status, nullptr), EOK);
+
+    qmp_stats_t after{};
+    ASSERT_EQ(qmp_client_stats(&c, &after), EOK);
+    EXPECT_EQ(after.calls, 5u);
+    EXPECT_EQ(after.errors, 1u);
+    EXPECT_EQ(after.denied, 0u);
+    EXPECT_EQ(after.control, before.control + 1u);
+    EXPECT_GE(after.uptime_ns, before.uptime_ns);
+    EXPECT_EQ(qmp_client_stats(&c, nullptr), EINVAL);
+    qmp_client_close(&c);
+    EXPECT_EQ(qmp_client_stats(&c, &after), ENOTCONN);
+}
+
 /* QMP_OP_REFLECT: a tool reads the embedded reflection JSON in chunks; the chunks are
  * replied straight from the blob, so its size is independent of the interface's
  * max_msg_size (96 bytes here, against a document of several kilobytes). */

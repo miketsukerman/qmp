@@ -13,6 +13,21 @@ While the version is 0.y.z, a breaking change bumps the minor number.
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-11-29
+
+Wire version 1 · reflection version 1
+
+### Added
+- `qmpctl uri <service> [method|topic]`: the uProtocol URIs of a service.
+- `qmpctl stats <service>`: counters of a running server (calls, errors, ACL denials,
+  control requests, samples published, subscribers, running and parked requests, uptime).
+  Behind it: the control opcode `QMP_OP_STATS` (6), `qmp_stats_t` and
+  `qmp_client_stats()`. A server with an older runtime answers `ENOSYS`; the wire version
+  stays 1 because the opcode is an addition.
+- `qmp_joint_client flood [SECONDS]`: a client that calls `GetState` back to back.
+  `scripts/target-demo.sh` runs it at priority 8 next to the 500 Hz monitor, through the
+  kill and the restart of the server.
+
 ## [0.3.11] - 2026-11-29
 
 Wire version 1 · reflection version 1

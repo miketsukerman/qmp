@@ -58,6 +58,7 @@ enum qmp_control_op {
     QMP_OP_UNSUBSCRIBE = 3,
     QMP_OP_PULL = 4,
     QMP_OP_REFLECT = 5, /* read the service's reflection JSON (tools; never hot path) */
+    QMP_OP_STATS = 6,   /* read the server's counters (tools; since 0.3.12)             */
 };
 
 /* ---- wire header (DESIGN §2) -------------------------------------------- */
@@ -177,6 +178,28 @@ typedef struct qmp_reflect {
     uint32_t max_len; /* reply capacity; the server also clamps to CHUNK_MAX  */
 } qmp_reflect_t;
 QMP_STATIC_ASSERT(sizeof(qmp_reflect_t) == 8, "layout");
+
+/* ---- statistics --------------------------------------------------------- */
+/* Reply payload of STATS (empty request): counters of one server instance since it was
+ * initialised. The counters are relaxed atomics read one by one, so a reply is not a
+ * consistent snapshot under load. A runtime older than the opcode answers ENOSYS. A later
+ * runtime may append fields: a client accepts a longer reply and reads what it knows. */
+typedef struct qmp_stats {
+    uint64_t uptime_ns;   /* since qmp_server_init()                                  */
+    uint64_t calls;       /* method requests handed to a handler                      */
+    uint64_t errors;      /* requests answered with a transport error instead (bad
+                           * header, unknown method, ACL denial, cancellation, ...)   */
+    uint64_t denied;      /* of those: refused by the acl_check hook                  */
+    uint64_t control;     /* control requests: HELLO, SUBSCRIBE, PULL, REFLECT, ...   */
+    uint64_t published;   /* samples published on all topics                          */
+    uint32_t subscribers; /* subscriptions held right now                             */
+    uint32_t inflight;    /* handlers running right now                               */
+    uint32_t deferred;    /* requests parked for a deferred reply right now           */
+    uint32_t generation;  /* server generation, as in HELLO                           */
+    uint16_t nthreads;    /* worker threads                                           */
+    uint16_t _pad0[3];
+} qmp_stats_t;
+QMP_STATIC_ASSERT(sizeof(qmp_stats_t) == 72, "layout");
 
 /* Reply: this struct, then `len` bytes of JSON (not NUL-terminated). */
 typedef struct qmp_reflect_reply {

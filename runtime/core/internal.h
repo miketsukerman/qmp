@@ -174,6 +174,14 @@ typedef struct qmp_server_impl {
     size_t topicbuf_size;
     uint32_t sub_id_seq; /* monotonically increasing, never handed out 0  */
     uint32_t _pad1;
+    /* Counters for QMP_OP_STATS, touched only through QMP_COUNT()/QMP_COUNTER_LOAD()
+     * (relaxed atomics; plain integers here because C++ tests include this header). */
+    uint64_t start_ns; /* CLOCK_MONOTONIC at qmp_server_init()                 */
+    uint64_t n_calls;
+    uint64_t n_errors;
+    uint64_t n_denied;
+    uint64_t n_control;
+    uint64_t n_published;
 } qmp_server_impl_t;
 QMP_STATIC_ASSERT(sizeof(qmp_server_impl_t) <= sizeof(qmp_server_t), "qmp_server_t too small");
 QMP_STATIC_ASSERT(QMP_ALIGNOF(qmp_server_impl_t) <= QMP_ALIGNOF(qmp_server_t),
@@ -189,6 +197,12 @@ QMP_STATIC_ASSERT(QMP_ALIGNOF(qmp_server_impl_t) <= QMP_ALIGNOF(qmp_server_t),
  * the priority of a caller that is no longer waiting (DESIGN §3.4). No-op when the
  * priority is unchanged (host transports, fixed-priority channels) or unknown. */
 void qmp_worker_restore_priority(const qmp_inflight_t *infl);
+
+#define QMP_COUNT(counter)        ((void)__atomic_fetch_add(&(counter), 1U, __ATOMIC_RELAXED))
+#define QMP_COUNTER_LOAD(counter) __atomic_load_n(&(counter), __ATOMIC_RELAXED)
+
+/* Number of subscriptions held right now (takes topic_mu). */
+uint32_t qmp_topic_sub_count(qmp_server_impl_t *s);
 
 void qmp_server_dispatch(qmp_server_impl_t *s, const qmp_rcv_info_t *info, uint8_t *rcv, size_t len,
                          uint8_t *rep, size_t rep_cap, qmp_inflight_t *infl);

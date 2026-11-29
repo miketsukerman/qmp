@@ -4,14 +4,17 @@
 # server.
 #
 #   t = 0 s   qmp_joint_server --publish-ms 2 starts; qmp_joint_client monitor prints one
-#             line per second: update rate, updates dropped, longest gap between updates
+#             line per second: update rate, updates dropped, longest gap between updates.
+#             A priority-8 "dashboard" (qmp_joint_client flood) calls GetState back to
+#             back for the whole run, through the kill and the restart
 #   t = 4 s   the server is killed with -9 mid-stream
 #   t = 6 s   a new server starts; the client reconnects and resubscribes by itself
 #   t = 12 s  the monitor ends
 #
 # PASS needs all of: a steady second at 500 Hz (+-1 %) before the kill, the client noticing
 # the server's death, a reconnect to a new server generation, and 500 Hz (+-1 %) again in
-# the last second.
+# the last second, while the flooder kept calling (it must get through after the restart
+# too). QMP_DEMO_FLOOD=0 runs the demo without the flooder.
 #
 # Usage:   QMP_TARGET=qnxuser@192.168.1.50 scripts/target-demo.sh [qnx|uds]
 #
@@ -71,6 +74,12 @@ sleep 1
 log="$QMP_TARGET_DIR/demo-monitor.log"
 CPID=$(t "'$JCLI' --transport $TRANSPORT monitor state 12 495 > '$log' 2>&1 & echo \$!" | tr -d '\r')
 PIDS="$PIDS $CPID"
+flog="$QMP_TARGET_DIR/demo-flood.log"
+if [ "${QMP_DEMO_FLOOD:-1}" != "0" ]; then
+    FPID=$(t "on -p 8 '$JCLI' --transport $TRANSPORT flood 11 > '$flog' 2>&1 & echo \$!" | tr -d '\r')
+    PIDS="$PIDS $FPID"
+    echo "--- low-priority flooder started (pid $FPID, priority 8)"
+fi
 sleep 4
 echo "--- kill -9 server (pid $SPID)"
 t "kill -9 $SPID"
@@ -98,5 +107,19 @@ check "server death noticed"              'monitor: server gone'
 check "reconnected to a new generation"   'qmp_client_reconnect -> 0'
 check "500 Hz again in the last second"   "^monitor: t=12s $HZ"
 check "monitor passed"                    '^PASS monitor'
+if [ "${QMP_DEMO_FLOOD:-1}" != "0" ]; then
+    i=0
+    while [ "$i" -lt 10 ] && ! t "grep -Eq '^(PASS|FAIL) flood' '$flog'"; do
+        i=$((i + 1))
+        sleep 1
+    done
+    t "grep -E '^(flood:|PASS|FAIL)' '$flog'" || true
+    if t "grep -Eq '^flood: calls=[1-9][0-9]* failures=[0-9]+ reconnects=[1-9]' '$flog' && grep -q '^PASS flood' '$flog'"; then
+        echo "ok:   flooder ran throughout and reconnected after the restart"
+    else
+        echo "MISS: flooder ran throughout and reconnected after the restart"
+        rc=1
+    fi
+fi
 if [ "$rc" -eq 0 ]; then echo "DEMO PASSED"; else echo "DEMO FAILED"; fi
 exit "$rc"

@@ -23,6 +23,10 @@ int qmp_server_init(qmp_server_t *s, const qmp_server_cfg_t *cfg) {
     }
     qmp_server_impl_t *si = impl(s);
     memset(si, 0, sizeof(*si));
+    struct timespec start_ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &start_ts) == 0) {
+        si->start_ns = (uint64_t)start_ts.tv_sec * 1000000000ULL + (uint64_t)start_ts.tv_nsec;
+    }
     si->tr = cfg->transport != NULL ? cfg->transport : qmp_transport_default();
     if (si->tr == NULL) {
         return EINVAL;

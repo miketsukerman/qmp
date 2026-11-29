@@ -110,6 +110,28 @@ example:
 `--json` gives the machine-readable form (for `describe <service>` it is the reflection
 document itself).
 
+Two smaller commands round this off. `qmpctl uri Joint` prints the uProtocol URI of the
+service and of each method and topic, as the generator derived them from the `uprotocol`
+options; `qmpctl uri Joint SetTarget` prints just that one, which is handy in scripts.
+`qmpctl stats Joint` asks the running server for its counters:
+
+```
+$ qmpctl stats Joint
+service Joint  qmp/0101-0000/v1  (transport uds)
+  uptime       42.3 s  (generation 1795942, 4 threads)
+  calls        3
+  errors       0  (0 denied by the ACL)
+  control      9
+  published    21150
+  subscribers  1
+  in flight    0  (0 deferred)
+```
+
+`calls` are requests that reached a handler, `errors` are requests refused before that
+(unknown method, bad header, ACL), and `control` counts the runtime's own requests such as
+HELLO, SUBSCRIBE and the PULL behind every topic update. A server built with a runtime
+older than 0.3.12 does not know the request, and qmpctl says so.
+
 ## 3. Call methods
 
 ```sh

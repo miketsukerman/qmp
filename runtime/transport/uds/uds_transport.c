@@ -31,7 +31,8 @@
  *   - Credentials: uid/gid are kernel-supplied (SO_PEERCRED / getpeereid). The pid is
  *     kernel-supplied on Linux and self-declared by the client elsewhere.
  *   - One message is one SEQPACKET record, so the largest message is bounded by the
- *     socket buffer size (EMSGSIZE beyond that).
+ *     socket buffer size (EMSGSIZE beyond that). uds_bufsize() asks for buffers that hold
+ *     QMP_MAX_PAYLOAD; what the stack grants is the real limit.
  *
  * VERIFY(qnx8): V-QNX-047 — io-sock provides AF_UNIX/SOCK_SEQPACKET with the record,
  * peek, non-blocking and peer-death semantics used below (confirmed on Linux).
@@ -162,12 +163,30 @@ static void uds_nonblock(int fd) {
     }
 }
 
+/* One message is one record, and a record must fit the socket buffers. The defaults are
+ * small on io-sock (a 16 KiB message already fails with EMSGSIZE on QNX 8), so ask for
+ * room for the largest message the core allows, halving until the stack accepts a size.
+ * Best effort: with smaller buffers large messages fail with EMSGSIZE, as before. */
+static void uds_bufsize(int fd) {
+    for (int opt = SO_SNDBUF;; opt = SO_RCVBUF) {
+        for (int sz = (int)(QMP_MAX_PAYLOAD + 4096U); sz >= 65536; sz /= 2) {
+            if (setsockopt(fd, SOL_SOCKET, opt, &sz, sizeof(sz)) == 0) {
+                break;
+            }
+        }
+        if (opt == SO_RCVBUF) {
+            break;
+        }
+    }
+}
+
 static int uds_socket(void) {
     int fd = socket(AF_UNIX, SOCK_SEQPACKET, 0);
     if (fd == -1) {
         return -1;
     }
     uds_cloexec(fd);
+    uds_bufsize(fd);
     return fd;
 }
 
@@ -667,6 +686,7 @@ static void uds_accept_all(uds_server_t *s) {
             return;
         }
         uds_cloexec(fd);
+        uds_bufsize(fd);
         uds_sconn_t *c = NULL;
         for (int i = 0; i < UDS_MAX_CONNS; i++) {
             if (s->conns[i].fd < 0) {

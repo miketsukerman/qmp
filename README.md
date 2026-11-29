@@ -131,7 +131,7 @@ only). Details and sequence diagrams: [docs/DESIGN.md](docs/DESIGN.md).
 | examples | `qmp_joint_server` / `qmp_joint_client` (generated Joint bindings), `qmp_smoke` (hand-written service); two-process target scenarios in `scripts/target-smoke.sh` |
 | tests | 133 GoogleTest cases: 99 in `qmp_core_tests` (22 over UDS, including two-process kill -9 scenarios) and 34 in `qmpctl_tests` (JSON codec checked against generated structs; commands run against live servers) + `joint_server --selftest` (host) + 60 codegen pytest cases, asan/ubsan/tsan clean |
 | on target | RPi5, build `36777f6b027b` (2026-11-29, version 0.3.10; build `41d4bc624bb6` was built from a fresh clone by the steps in this README): 99/99 `qmp_core_tests` cases (22 over UDS, and 97/97 built with UBSan at build `6a20d54a805b`), `qmp_qnx_probe` passes all of its kernel checks, 23/23 `scripts/target-smoke.sh` scenarios (four of them through `qmpctl`), including the one-way `Stop` whose handler runs at the server's own priority 10 for a priority-30 caller; Build `45191631ff46` (version 0.3.3): `scripts/target-demo.sh` over `qnx` and `uds`: 500 updates per second with none dropped, `kill -9` of the server, automatic reconnect and resubscribe, 500 per second again. Build `3527c7ed29fb` (version 0.3.1): `qmpctl_tests` 33/33 runnable on the native transport. Build `9598188d39ac` (version 0.3.0): `qmpctl_tests` 34/34 over UDS. Wire compatibility with the last pre-versioning build `3cd249234123` checked in both directions over the native transport (old server with new `qmpctl` and client, new server with old `qmpctl` and client). Build `a4230da3880c`: joint demo over `--transport uds` and `qnx`; results recorded in [docs/VERIFY.md](docs/VERIFY.md). Latency figures are not published here until the licence terms for publishing benchmarks have been checked |
-| bench | `bench/prio_inversion.c`: a priority-30 caller, a priority-10 server and a priority-15 CPU hog on one core, over native message passing, native without inheritance and UDS; `bench/run.sh` runs it on the board, `bench/plot.py` makes the table and chart |
+| bench | `bench/prio_inversion.c`: a priority-30 caller, a priority-10 server and a priority-15 CPU hog on one core, over native message passing, native without inheritance and UDS; `bench/run.sh` runs it on the board, `bench/plot.py` makes the table and chart; `bench/latency.c`: round-trip time at 16 B to 64 KiB, throughput, CPU time per call and jitter of a 1 kHz caller under a hog and flood clients, both transports (`bench/run-latency.sh`, `bench/plot_latency.py`); method and reading guide in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
 | not done | secpol generation from `qmp.allow_types`, the uProtocol `UTransport` adapter, C++17 wrappers and a shared-memory bulk path are designed in DESIGN.md but not implemented |
 
 ## Versioning
@@ -302,6 +302,20 @@ Each run prints one `result:` line and reports the priority the handler really r
 Walkthrough, with the limits of priority inheritance that were measured on the board:
 [Codelab 05](docs/codelab/05-priority-inversion.md).
 
+### Latency benchmark
+
+`bench/latency.c` times an echo call at 16 B, 1 KiB, 16 KiB and 64 KiB over both
+transports (100 000 calls each: percentiles, throughput, CPU time per call) and then a
+1 kHz caller under a CPU hog, under low-priority flood clients, and under both.
+
+```sh
+bench/run-latency.sh                                        # about four minutes on the board
+bench/plot_latency.py bench/results/<build id>/latency.csv  # tables on stdout, latency-size.svg
+```
+
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) describes the method, every CSV column and what
+the flood scenario shows about the limits of priority inheritance.
+
 Sanitizers on target: `-DQMP_SANITIZER=ubsan` (asan needs the shared runtime; no tsan on QNX —
 use the host tsan preset).
 
@@ -319,7 +333,7 @@ examples/joint_demo/  qmp_joint_server / qmp_joint_client: Joint actuator servic
                       (--selftest on host; publisher/subscriber modes for topics)
 examples/smoke/       qmp_smoke: hand-written service for target edge-case scenarios
 tools/qmpctl/         qmpctl: list/describe/call/subscribe from reflection data (C++17, C ABI only)
-bench/                prio_inversion.c (W4 benchmark), run.sh (run it on the board), plot.py
+bench/                prio_inversion.c + run.sh + plot.py (priority inversion), latency.c + run-latency.sh + plot_latency.py (round trip, throughput, jitter), raw_flood_inversion.c; see docs/BENCHMARKS.md
 scripts/              target-run.sh, target-smoke.sh, target-demo.sh (SSH to the QNX board)
 cmake/                presets support, qnx-*.cmake toolchains, QmpCodegen.cmake
 docs/                 DESIGN, DECISIONS (ADRs), VERIFY register, codelab, spikes

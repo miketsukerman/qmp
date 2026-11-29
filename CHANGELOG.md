@@ -13,6 +13,27 @@ While the version is 0.y.z, a breaking change bumps the minor number.
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-11-29
+
+Wire version 1 · reflection version 1
+
+### Added
+- `bench/latency.c` with `bench/run-latency.sh` and `bench/plot_latency.py`: round-trip
+  time of an echo call at 16 B, 1 KiB, 16 KiB and 64 KiB over both transports, throughput,
+  CPU time per call, and the jitter of a 1 kHz caller under a CPU hog, under low-priority
+  flood clients and under both. Timed with `ClockCycles()` on QNX. The CSV records the
+  run conditions (image, compiler and flags, clock and throttling state, runmask,
+  priorities).
+- `bench/raw_flood_inversion.c`: the flood scenario with raw kernel calls.
+- `docs/BENCHMARKS.md`: what is measured, how to run it and how to read it. Measured
+  figures stay out of the repository until the licence check.
+- `idl/examples/bench/echo/v1/echo.proto`: the echo service the benchmark uses.
+
+### Fixed
+- UDS transport: messages of 16 KiB and more failed with `EMSGSIZE` on QNX because the
+  default socket buffers are smaller than one record. Both ends now ask for buffers that
+  hold the largest message (V-QNX-049).
+
 ## [0.3.10] - 2026-11-29
 
 Wire version 1 · reflection version 1

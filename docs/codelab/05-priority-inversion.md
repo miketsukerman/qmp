@@ -120,6 +120,10 @@ request stays at 8 while callers at 20 and 30 wait for it (V-QNX-010). They are 
 highest first afterwards, but they wait for a handler running at someone else's priority.
 So give a service enough workers that its most important callers always find one waiting
 in `MsgReceive`, and keep handlers short.
+`bench/latency.c --flood 4 --hog-burst-ms 20` puts a number on this: with low-priority
+clients flooding the same server, a few calls of the priority-30 caller wait for a whole
+burst of the hog, because the burst began while the worker was handling a flood request
+at priority 8 ([BENCHMARKS](../BENCHMARKS.md#jitter-under-load)).
 
 **A worker keeps its caller's priority after the reply.** It is not put back to its own
 priority until its next receive, and it follows callers downwards as well as upwards

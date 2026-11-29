@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: Apache-2.0
+// Echo service for bench/latency.c: one method per payload size. A bytes field of
+// max_len N is generated as { uint16_t len; uint8_t data[N]; }, so max_len = size - 2
+// gives a payload struct of exactly 16 B, 1 KiB, 16 KiB and 64 KiB.
+syntax = "proto3";
+
+package bench.echo.v1;
+
+import "uprotocol/uoptions.proto";
+import "qmp/options.proto";
+
+message Blob16 {
+  bytes data = 1 [(qmp.max_len) = 14];
+}
+
+message Blob1K {
+  bytes data = 1 [(qmp.max_len) = 1022];
+}
+
+message Blob16K {
+  bytes data = 1 [(qmp.max_len) = 16382];
+}
+
+message Blob64K {
+  bytes data = 1 [(qmp.max_len) = 65534];
+}
+
+service Echo {
+  option (uprotocol.service_id) = 0x0B01;
+  option (uprotocol.service_name) = "bench.echo.Echo";
+  option (uprotocol.service_version_major) = 1;
+  option (uprotocol.service_version_minor) = 0;
+
+  rpc Echo16(Blob16) returns (Blob16) {
+    option (uprotocol.method_id) = 0x0001;
+  }
+  rpc Echo1K(Blob1K) returns (Blob1K) {
+    option (uprotocol.method_id) = 0x0002;
+  }
+  rpc Echo16K(Blob16K) returns (Blob16K) {
+    option (uprotocol.method_id) = 0x0003;
+  }
+  rpc Echo64K(Blob64K) returns (Blob64K) {
+    option (uprotocol.method_id) = 0x0004;
+  }
+}

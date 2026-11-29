@@ -153,7 +153,7 @@ void qmp_worker_restore_priority(const qmp_inflight_t *infl) {
 /* An unexpected receive error is retried, but not in a tight loop: a worker can be at a
  * caller's priority, and a failure that persists would starve everything below it. */
 static void receive_error_pause(void) {
-    struct timespec ts = {0, 10 * 1000 * 1000};
+    struct timespec ts = {0, 10000000L}; /* 10 ms */
     (void)nanosleep(&ts, NULL);
 }
 

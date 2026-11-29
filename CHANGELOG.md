@@ -13,6 +13,25 @@ While the version is 0.y.z, a breaking change bumps the minor number.
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-11-29
+
+Wire version 1 · reflection version 1
+
+### Added
+- Fuzzing: libFuzzer targets `qmp_fuzz_dispatch` (a received message into the server's
+  dispatch), `qmp_fuzz_hdr` (header validation) and `qmp_fuzz_qmpctl` (reflection parser
+  and JSON codec), the `host-fuzz` preset, `scripts/fuzz.sh`, and a CI job that runs each
+  target for 60 s.
+
+- README: language bindings, uProtocol compatibility statement, limitations and roadmap.
+  Codelab 06 on the C++ bindings. `docs/VERIFY.md` has no open entry left (V-UP-005 and
+  V-UP-008 settled against the pinned specification).
+
+### Fixed
+- `qmpctl`: a `float` field holding the largest finite value was printed as
+  `3.4028235e+38` and that text was then refused as "out of range for float" when passed
+  back to `call`. Found by the fuzzer.
+
 ## [0.3.15] - 2026-11-29
 
 Wire version 1 · reflection version 1

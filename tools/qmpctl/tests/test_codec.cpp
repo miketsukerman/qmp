@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <cstring>
 #include <string>
 
@@ -211,6 +212,31 @@ TEST_F(Codec, NonFiniteFloatsRoundTripAsStrings) {
     EXPECT_EQ(got["d"], "-Infinity");
     EXPECT_EQ(got["reals"][0], "Infinity");
     EXPECT_EQ(got["reals"][1], 1e308);
+}
+
+// Found by fuzz/fuzz_qmpctl.cpp: decode() prints FLT_MAX as the shortest decimal that reads
+// back as that float (3.4028235e+38), which as a double lies just above FLT_MAX. encode()
+// refused its own output.
+TEST_F(Codec, LargestFloatSurvivesItsOwnPrintedForm) {
+    for (float f : {std::numeric_limits<float>::max(), -std::numeric_limits<float>::max()}) {
+        qmp_test_kitchen_v1_Sink s{};
+        s.f = f;
+        Json printed;
+        std::string err;
+        ASSERT_TRUE(qmpctl::decode(doc_, kSink, reinterpret_cast<const uint8_t *>(&s), sizeof(s),
+                                   printed, err))
+            << err;
+        Payload p;
+        ASSERT_TRUE(qmpctl::encode(doc_, kSink, printed, p, err)) << err << " " << printed["f"];
+        qmp_test_kitchen_v1_Sink back;
+        std::memcpy(&back, p.data(), sizeof(back));
+        EXPECT_EQ(back.f, f);
+    }
+    // Anything that would round to infinity is still out of range.
+    Payload p;
+    std::string err;
+    EXPECT_FALSE(qmpctl::encode(doc_, kSink, Json::parse(R"({"f": 3.4028236e+38})"), p, err));
+    EXPECT_FALSE(qmpctl::encode(doc_, kSink, Json::parse(R"({"f": -1e39})"), p, err));
 }
 
 TEST_F(Codec, BoundsAreErrorsNeverTruncation) {

@@ -156,4 +156,4 @@ updates calls `qmp_client_poll()` from a thread of the priority it wants.
 
 ---
 
-Back to [Codelab 04](04-inspect-with-qmpctl.md) · [README](../../README.md)
+**Next:** [Codelab 06](06-cpp-bindings.md) — the same service from C++. Back to [Codelab 04](04-inspect-with-qmpctl.md) · [README](../../README.md)

@@ -3,8 +3,8 @@
 // Cost of the C++ layer: the 16-byte echo call of bench/latency.c, once through the
 // generated C stub against a C ops table and once through EchoProxy against an
 // EchoSkeleton, in the same process and under the same conditions. The wrappers are inline
-// calls around the C functions, so the two should differ by a few nanoseconds at most
-// (one virtual call in the skeleton).
+// calls around the C functions (plus one virtual call in the skeleton), so the two should
+// agree to within the noise of the measurement.
 //
 // Usage: qmp_bench_latency_cpp [--transport qnx|uds] [--calls N] [--warmup N] [--csv]
 //                              [--no-rt]

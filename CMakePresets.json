@@ -23,6 +23,11 @@
       "cacheVariables": { "QMP_SANITIZER": "tsan" } },
     { "name": "host-release", "inherits": "host-base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" } },
+    { "name": "host-fuzz", "inherits": "host-base",
+      "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++",
+                          "CMAKE_BUILD_TYPE": "RelWithDebInfo", "QMP_SANITIZER": "none",
+                          "QMP_BUILD_FUZZ": "ON", "QMP_BUILD_TESTS": "OFF",
+                          "QMP_BUILD_BENCH": "OFF", "QMP_BUILD_EXAMPLES": "OFF" } },
     {
       "name": "qnx-aarch64le",
       "generator": "Ninja",
@@ -46,6 +51,7 @@
     { "name": "host-ubsan", "configurePreset": "host-ubsan" },
     { "name": "host-tsan", "configurePreset": "host-tsan" },
     { "name": "host-release", "configurePreset": "host-release" },
+    { "name": "host-fuzz", "configurePreset": "host-fuzz" },
     { "name": "qnx-aarch64le", "configurePreset": "qnx-aarch64le" },
     { "name": "qnx-x86_64", "configurePreset": "qnx-x86_64" }
   ],

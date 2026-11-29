@@ -179,9 +179,16 @@ bool encode_elem(const Doc &doc, const Field &f, const Json &v, uint8_t *p, cons
         if (!to_double(v, d)) {
             return fail(err, path, "expected a number");
         }
-        if (std::isfinite(d) &&
-            std::fabs(d) > static_cast<double>(std::numeric_limits<float>::max())) {
+        // A decimal within half a unit in the last place of FLT_MAX still means FLT_MAX:
+        // decode() prints that value as 3.4028235e+38, which as a double lies just above
+        // it. Found by fuzz/fuzz_qmpctl.cpp.
+        constexpr double kFloatMax = static_cast<double>(std::numeric_limits<float>::max());
+        constexpr double kRoundsToInf = 0x1.ffffffp+127; // FLT_MAX + half an ulp
+        if (std::isfinite(d) && std::fabs(d) >= kRoundsToInf) {
             return fail(err, path, "out of range for float");
+        }
+        if (std::isfinite(d) && std::fabs(d) > kFloatMax) {
+            d = d < 0 ? -kFloatMax : kFloatMax;
         }
         put<float>(p, static_cast<float>(d));
         return true;

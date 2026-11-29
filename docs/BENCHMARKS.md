@@ -1,8 +1,9 @@
 # Benchmarks
 
 What the benchmarks in `bench/` measure, how to run them on the Raspberry Pi 5, and how to
-read the output. Measured latencies are **not** in this repository yet: the licence terms for
-publishing benchmark results of the QNX software have to be checked first. Every run writes
+read the output. Measured results are **not** in this repository: the QNX non-commercial
+licence does not allow benchmark or performance results to be published without BlackBerry's
+prior written approval. Every run writes
 its numbers to `bench/results/<build id>/`, which git ignores, and the two plot scripts turn
 them into tables and charts, so anyone with the board can produce the figures in a few
 minutes.
@@ -96,8 +97,7 @@ What to expect, and what we saw on the board:
   so the caller waits for at most one short handler. Waiting requests are served highest
   priority first on the native transport.
 - **Flood and hog together.** Over native message passing nearly all calls are as fast as
-  in the quiet run, but a few (in our runs between one and two in a thousand) wait for a
-  whole hog burst. This is V-QNX-010 at work: the kernel raises a worker when it *receives*
+  in the quiet run, but a small share of them waits for a whole hog burst. This is V-QNX-010 at work: the kernel raises a worker when it *receives*
   a message, not when a more important caller queues behind it. If the burst starts while
   the single worker is in the middle of a priority-8 request, the worker is preempted at 8
   and the priority-30 caller waits behind it. `bench/raw_flood_inversion.c` shows the same

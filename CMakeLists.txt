@@ -43,6 +43,18 @@ endif()
 # message passing stays the default there.
 option(QMP_TRANSPORT_UDS "Build the UDS bench-only transport (no priority inheritance)" ON)
 
+option(QMP_BUILD_FUZZ "Build the libFuzzer targets in fuzz/ (host, Clang only)" OFF)
+if(QMP_BUILD_FUZZ)
+  if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang" OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "QMP_BUILD_FUZZ needs Clang (libFuzzer): use the host-fuzz preset")
+  endif()
+  # Coverage instrumentation for everything the targets link, plus ASan and UBSan as the
+  # judges. The targets themselves add -fsanitize=fuzzer for the driver.
+  add_compile_options(-fsanitize=fuzzer-no-link,address,undefined
+                      -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 include(QmpWarnings)
 include(QmpCodegen)
 
@@ -112,4 +124,10 @@ endif()
 
 if(QMP_BUILD_BENCH)
   add_subdirectory(bench)
+endif()
+if(QMP_BUILD_FUZZ)
+  if(NOT QMP_BUILD_TOOLS)
+    message(FATAL_ERROR "QMP_BUILD_FUZZ needs QMP_BUILD_TOOLS=ON (the qmpctl codec is a fuzz target)")
+  endif()
+  add_subdirectory(fuzz)
 endif()

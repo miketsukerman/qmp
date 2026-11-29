@@ -103,7 +103,7 @@ What to expect, and what we saw on the board:
 cmake --preset qnx-aarch64le -DQMP_BUILD_BENCH=ON && cmake --build --preset qnx-aarch64le
 
 export QMP_TARGET=qnxuser@<pi5-address>
-bench/run-latency.sh                 # about four minutes; "quick" as the argument for a 15 s check
+bench/run-latency.sh                 # about ten minutes; "quick" as the argument for a 30 s check
 bench/plot_latency.py bench/results/<build id>/latency.csv
 
 bench/run.sh --calls 5000            # the priority-inversion runs

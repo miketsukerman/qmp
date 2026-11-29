@@ -94,7 +94,7 @@ run() { # $1 = label, $2.. = benchmark arguments
     shift
     if t "on -C $CPU '$BIN' --csv --label $_label $*" > "$tmp/row" 2> "$tmp/err"; then
         cat "$tmp/row" >> "$csv"
-        awk -F, '{printf "%-22s size=%-6s p50=%sns p99=%sns p99.9=%sns max=%sns calls/s=%s cpu/call=%sns\n", $1, $6, $20, $22, $23, $24, $28, $29}' "$tmp/row"
+        awk -F, '{printf "%-22s size=%-6s p50=%sns p99=%sns p99.9=%sns max=%sns calls/s=%s cpu/call=%sns\n", $1, $6, $21, $23, $24, $25, $29, $30}' "$tmp/row"
     else
         echo "FAILED: $_label: $(cat "$tmp/err")" >&2
         echo "# FAILED: $_label" >> "$csv"

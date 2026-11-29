@@ -309,7 +309,7 @@ transports (100 000 calls each: percentiles, throughput, CPU time per call) and 
 1 kHz caller under a CPU hog, under low-priority flood clients, and under both.
 
 ```sh
-bench/run-latency.sh                                        # about four minutes on the board
+bench/run-latency.sh                                        # about ten minutes on the board
 bench/plot_latency.py bench/results/<build id>/latency.csv  # tables on stdout, latency-size.svg
 ```
 

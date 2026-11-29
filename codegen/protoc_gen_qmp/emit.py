@@ -13,6 +13,7 @@ import jinja2
 from protoc_gen_qmp import __version__
 from protoc_gen_qmp.layout import (
     HDR_SIZE,
+    HELLO_REPLY_SIZE,
     PULL_REPLY_SIZE,
     SUBSCRIBE_SIZE,
     LayoutTable,
@@ -273,7 +274,7 @@ def _service_ctx(
                 "notification": t.notification,
             }
         )
-    sizes: list[int] = [0]
+    sizes: list[int] = [HELLO_REPLY_SIZE]
     sizes += [int(m["in_size"]) for m in methods]
     sizes += [int(m["out_size"]) for m in methods]
     if topics:

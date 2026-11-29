@@ -375,8 +375,8 @@ the C ABI and a running service — no generated code, no side file, no registry
   passes through the per-worker work buffer, so its size is independent of the interface's
   `max_msg_size` and no memory is reserved for it.
 * REFLECT is a control opcode like HELLO: it is not subject to the per-method `acl_check`
-  hook. It discloses the interface (names, ids, layouts), never data. (SUBSCRIBE and PULL
-  are control opcodes too and do carry topic data.) Channel-level access
+  hook. It discloses the interface (names, ids, layouts), never data. SUBSCRIBE and PULL
+  carry topic data and do go through the hook, with the topic id as the resource. Channel-level access
   is still governed by secpol `channel connect` rules.
 * Tools only — it allocates nothing and takes no lock, but a control loop has no reason to
   call it.

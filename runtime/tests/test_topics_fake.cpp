@@ -491,4 +491,54 @@ TEST_F(TopicsQueue, UnknownTopicIsRejected) {
     EXPECT_EQ(qmp_client_close(&c), EOK);
 }
 
+// ---- the ACL hook also guards topics -----------------------------------------------------
+std::atomic<int> g_denied_topic{0};
+
+int topic_acl(void *, const qmp_cred_t *, uint16_t resource_id) {
+    return resource_id == g_denied_topic.load() ? EACCES : EOK;
+}
+
+TEST(TopicsAcl, HookGuardsSubscribeAndPull) {
+    static constexpr int kThreads = 2;
+    alignas(8) static unsigned char
+        workbuf[QMP_SERVER_WORKBUF_SIZE(DEMO_JOINT_V1_JOINT_MAX_MSG_SIZE, kThreads)];
+    alignas(8) static unsigned char topicbuf[DEMO_JOINT_V1_JOINT_TOPIC_STORAGE_SIZE];
+    static qmp_server_t server;
+    demo_joint_v1_Joint_ops ops{};
+    qmp_server_cfg_t cfg = server_cfg(qmp_transport_fake(), kThreads, workbuf, sizeof(workbuf),
+                                      topicbuf, sizeof(topicbuf));
+    cfg.acl_check = topic_acl;
+    g_denied_topic = DEMO_JOINT_V1_JOINT_T_STATELOG;
+    ASSERT_EQ(qmp_server_init(&server, &cfg), EOK);
+    ASSERT_EQ(demo_joint_v1_Joint_register(&server, 0, &ops, nullptr), EOK);
+    std::thread runner([] { EXPECT_EQ(qmp_server_run(&server), EOK); });
+
+    qmp_client_t c;
+    qmp_client_cfg_t ccfg = client_cfg(qmp_transport_fake(), 0);
+    ASSERT_EQ(demo_joint_v1_Joint_connect(&c, 0, &ccfg), EOK);
+    std::vector<Update> got;
+    demo_joint_v1_Joint_StateLog_sub_t denied{};
+    EXPECT_EQ(demo_joint_v1_Joint_subscribe_StateLog(&c, &denied, record_state, &got), EACCES);
+    demo_joint_v1_Joint_StateChanged_sub_t sub{};
+    ASSERT_EQ(demo_joint_v1_Joint_subscribe_StateChanged(&c, &sub, record_state, &got), EOK);
+
+    demo_joint_v1_JointState st = state_at(1);
+    ASSERT_EQ(demo_joint_v1_Joint_publish_StateChanged(&server, &st), EOK);
+    ASSERT_EQ(qmp_client_poll(&c, kPollMs), EOK);
+    EXPECT_EQ(got.size(), 1u);
+
+    // Access withdrawn after the subscription: the pull is refused as well.
+    g_denied_topic = DEMO_JOINT_V1_JOINT_T_STATECHANGED;
+    st = state_at(2);
+    ASSERT_EQ(demo_joint_v1_Joint_publish_StateChanged(&server, &st), EOK);
+    EXPECT_EQ(qmp_client_poll(&c, kPollMs), EACCES);
+    EXPECT_EQ(got.size(), 1u);
+
+    g_denied_topic = 0;
+    EXPECT_EQ(qmp_client_close(&c), EOK);
+    EXPECT_EQ(qmp_server_stop(&server), EOK);
+    runner.join();
+    EXPECT_EQ(qmp_server_close(&server), EOK);
+}
+
 } // namespace

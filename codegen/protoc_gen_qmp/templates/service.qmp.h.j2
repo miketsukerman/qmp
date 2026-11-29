@@ -143,8 +143,10 @@ typedef struct {{ svc.prefix }}_ops {
     int (*{{ m.name }})({{ m.ops_params | wrap(8) }});{{ " /* one-way */" if m.oneway }}
 
 {% endfor %}
-    void (*on_cancel)(void *ctx, qmp_req_t *req);   /* deferred req unblocked (W2), optional */
-    void (*on_client_gone)(void *ctx, int32_t pid); /* client process gone (W2), optional    */
+    /* NOT CALLED by the runtime; kept so existing code compiles until 0.4.0. Set
+     * qmp_server_cfg_t.on_cancel / .on_client_gone instead (ADR-009). */
+    void (*on_cancel)(void *ctx, qmp_req_t *req);
+    void (*on_client_gone)(void *ctx, int32_t pid);
 } {{ svc.prefix }}_ops;
 
 /* Register the service on an initialised server under instance_id (0 = default).

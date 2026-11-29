@@ -131,9 +131,11 @@ typedef struct qmp_server_cfg {
     qmp_req_t *deferred_pool;
     size_t deferred_count;
 
-    /* Per-method ACL hook. Called on the worker thread (caller's priority) after header
-     * validation and before the handler, with kernel-supplied credentials cached per
-     * scoid. Return EOK to allow; anything else sends EACCES. NULL = allow everything.
+    /* ACL hook for methods and topics. Called on the worker thread (caller's priority)
+     * after header validation and before the handler, with kernel-supplied credentials
+     * cached per scoid; resource_id is the method id (< 0x8000) or, for SUBSCRIBE and for
+     * every PULL, the topic id (>= 0x8000). HELLO, UNSUBSCRIBE and REFLECT are not
+     * checked. Return EOK to allow; anything else sends EACCES. NULL = allow everything.
      * Policy (qmp.allow_types, permission levels) is layered on top of this hook. */
     int (*acl_check)(void *ctx, const qmp_cred_t *cred, uint16_t resource_id);
 
@@ -163,8 +165,8 @@ typedef struct qmp_server_cfg {
 int qmp_server_init(qmp_server_t *s, const qmp_server_cfg_t *cfg);
 
 /* Register exactly one service (v1) and attach the channel under
- * "qmp/<service_id>-<instance_id>/v<major>". Returns EEXIST if already registered,
- * EADDRINUSE if the name is taken, EMSGSIZE if the work buffer is too small. */
+ * "qmp/<service_id>-<instance_id>/v<major>". Returns EEXIST if this server already has a
+ * service, EADDRINUSE if another server holds the name (on every transport), EMSGSIZE if the work buffer is too small. */
 int qmp_server_register(qmp_server_t *s, const qmp_service_desc_t *desc, uint16_t instance_id,
                         const void *ops, void *ctx);
 

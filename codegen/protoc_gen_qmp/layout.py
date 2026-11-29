@@ -17,6 +17,8 @@ HDR_SIZE = 24
 MSG_ALIGN = 8
 # Topic control-plane wire sizes (include/qmp/qmp.h): qmp_subscribe_t and qmp_pull_reply_t.
 SUBSCRIBE_SIZE = 72
+# Every service answers HELLO: qmp_hello_reply_t is the smallest "largest payload".
+HELLO_REPLY_SIZE = 16
 PULL_REPLY_SIZE = 24
 
 _SCALAR_C = {

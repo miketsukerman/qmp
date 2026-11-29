@@ -185,6 +185,8 @@ struct Session {
     }
 };
 
+constexpr uint32_t kMaxReflectBytes = 16U * 1024U * 1024U; // a real document is a few KiB
+
 int fetch_reflection(qmp_client_t *c, std::string &text) {
     text.clear();
     char buf[QMP_REFLECT_CHUNK_MAX];
@@ -198,6 +200,9 @@ int fetch_reflection(qmp_client_t *c, std::string &text) {
         }
         if (len == 0 && text.size() < total) {
             return EPROTO; // no progress: never loop forever on a broken server
+        }
+        if (total > kMaxReflectBytes) {
+            return EFBIG; // untrusted size: refuse instead of growing without bound
         }
         text.append(buf, len);
     } while (text.size() < total);

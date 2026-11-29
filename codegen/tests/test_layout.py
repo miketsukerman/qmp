@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from protoc_gen_qmp.layout import LayoutTable, Struct
 from protoc_gen_qmp.model import build_universe
 
-from .conftest import IDL, descriptor_set
+from .conftest import IDL, descriptor_set, generate
 
 
 def _joint_structs() -> dict[str, Struct]:
@@ -39,3 +41,24 @@ def test_string_helper_is_len_plus_data() -> None:
     assert st.size == 18
     assert st.align == 2
     assert [f.name for f in st.members] == ["len", "data"]
+
+
+def test_max_msg_size_has_room_for_the_hello_reply(tmp_path: Path) -> None:
+    """A service whose messages are tiny still answers HELLO (16-byte reply): the
+    generated MAX_MSG_SIZE must be enough for the runtime, or register fails EMSGSIZE."""
+    proto = tmp_path / "tiny.proto"
+    proto.write_text(
+        'syntax = "proto3";\n'
+        "package t;\n"
+        'import "uprotocol/uoptions.proto";\n'
+        "message In { uint32 a = 1; }\n"
+        "message Out { uint32 b = 1; }\n"
+        "service Tiny {\n"
+        "  option (uprotocol.service_id) = 0x0201;\n"
+        "  option (uprotocol.service_version_major) = 1;\n"
+        "  rpc Do(In) returns (Out) { option (uprotocol.method_id) = 1; }\n"
+        "}\n"
+    )
+    res = generate(proto, proto.name, extra_includes=(tmp_path,))
+    assert not res.error, res.error
+    assert "#define T_TINY_MAX_PAYLOAD  16U" in res.files["tiny.qmp.h"]

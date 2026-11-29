@@ -60,6 +60,17 @@ static void send_reply(qmp_server_impl_t *s, int64_t rcvid, const qmp_hdr_t *hdr
     }
 }
 
+/* Ask the ACL hook (when one is configured) whether this caller may use the method or
+ * topic. Returns 1 when access is denied. */
+static int acl_denied(qmp_server_impl_t *s, const qmp_rcv_info_t *info, uint16_t resource_id) {
+    if (s->acl_check == NULL) {
+        return 0;
+    }
+    qmp_cred_t cred = {info->pid, info->cred_valid != 0 ? info->uid : -1,
+                       info->cred_valid != 0 ? info->gid : -1, info->type_id};
+    return s->acl_check(s->ctx, &cred, resource_id) != EOK;
+}
+
 static void handle_control(qmp_server_impl_t *s, const qmp_rcv_info_t *info, const qmp_hdr_t *h,
                            const uint8_t *payload, uint8_t *rep) {
     qmp_hdr_t *rh = (qmp_hdr_t *)(void *)rep;
@@ -111,6 +122,9 @@ static void handle_control(qmp_server_impl_t *s, const qmp_rcv_info_t *info, con
         uint32_t idx = 0;
         int rc = qmp_topic_find(s, sub.topic_id, &idx);
         qmp_subscribe_reply_t sr = {0, 0, 0, 0};
+        if (rc == EOK && acl_denied(s, info, sub.topic_id)) {
+            rc = EACCES; /* topics carry data: same hook as methods, topic id as resource */
+        }
         if (rc == EOK) {
             rc = qmp_topic_sub_add(s, idx, info, &sub, &sr);
         }
@@ -150,6 +164,9 @@ static void handle_control(qmp_server_impl_t *s, const qmp_rcv_info_t *info, con
         memcpy(&pull, payload, sizeof(pull));
         uint32_t idx = 0;
         int rc = qmp_topic_find(s, pull.topic_id, &idx);
+        if (rc == EOK && acl_denied(s, info, pull.topic_id)) {
+            rc = EACCES;
+        }
         if (rc != EOK) {
             send_error(s, info->rcvid, rc);
             return;
@@ -295,13 +312,9 @@ void qmp_server_dispatch(qmp_server_impl_t *s, const qmp_rcv_info_t *info, uint8
         send_error(s, info->rcvid, rc);
         return;
     }
-    if (s->acl_check != NULL) {
-        qmp_cred_t cred = {info->pid, info->cred_valid != 0 ? info->uid : -1,
-                           info->cred_valid != 0 ? info->gid : -1, info->type_id};
-        if (s->acl_check(s->ctx, &cred, h.resource_id) != EOK) {
-            send_error(s, info->rcvid, EACCES);
-            return;
-        }
+    if (acl_denied(s, info, h.resource_id)) {
+        send_error(s, info->rcvid, EACCES);
+        return;
     }
     int oneway = (m->flags & QMP_MF_ONEWAY) != 0;
     if (QMP_HDR_SIZE + (size_t)m->out_size > rep_cap) {

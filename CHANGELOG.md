@@ -13,6 +13,30 @@ While the version is 0.y.z, a breaking change bumps the minor number.
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-11-29
+
+Wire version 1 · reflection version 1
+
+More fixes from the independent review.
+
+### Fixed
+- The `acl_check` hook now also guards topics: SUBSCRIBE and every PULL are checked with
+  the topic id as the resource. Before, any client that could connect could read every
+  topic, and PULL did not even need a subscription.
+- `protoc-gen-qmp`: `<SVC>_MAX_MSG_SIZE` leaves room for the HELLO reply. For a service
+  without topics whose largest message is under 16 bytes, a work buffer sized with
+  `QMP_SERVER_WORKBUF_SIZE(<SVC>_MAX_MSG_SIZE, n)` made `qmp_server_register()` fail with
+  `EMSGSIZE`.
+- QNX transport: registering a name another server holds returns `EADDRINUSE`, as
+  documented, instead of `EEXIST`.
+- `qmpctl` refuses a reflection document that claims to be larger than 16 MiB.
+
+### Changed
+- The `on_cancel` and `on_client_gone` members of generated ops tables are documented as
+  never called (they never were); the callbacks in `qmp_server_cfg_t` are the ones in use.
+  The members will be removed in 0.4.0.
+- `qmp_client.h` states that a `qmp_client_t` is not thread-safe.
+
 ## [0.3.9] - 2026-11-28
 
 Wire version 1 · reflection version 1

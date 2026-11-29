@@ -181,7 +181,8 @@ static int qnx_listen(qmp_endpoint_t *ep_, const char *path, uint32_t flags) {
     /* The flags argument is documented as unused for local attach in 8.0. */
     e->attach = name_attach(e->dpp, path, 0);
     if (e->attach == NULL) {
-        err = errno != 0 ? errno : EADDRINUSE;
+        /* name_attach reports a taken name as EEXIST; the API promises EADDRINUSE. */
+        err = (errno == 0 || errno == EEXIST) ? EADDRINUSE : errno;
         goto fail;
     }
     e->self_coid = ConnectAttach(0, 0, e->attach->chid, _NTO_SIDE_CHANNEL, 0);

@@ -3,6 +3,10 @@
  * Client API. All functions return EOK or an errno value; the application status (UCode)
  * comes back through the int32_t *status out-parameter. No hidden threads (Q3), no heap
  * allocation after init. Storage is caller-provided.
+ *
+ * Thread safety: a qmp_client_t is NOT thread-safe. Use it from one thread at a time, or
+ * give each thread its own client; a thread that polls and a thread that calls need two
+ * clients (or a lock around both).
  */
 #ifndef QMP_QMP_CLIENT_H
 #define QMP_QMP_CLIENT_H

@@ -230,6 +230,10 @@ TEST_F(TopicsLatest, ServerRestartIsSeenAndResubscribeWorks) {
     ASSERT_EQ(got.size(), 1u);
     EXPECT_EQ(got[0].seq, 1u); /* fresh server, fresh sequence space */
     EXPECT_EQ(got[0].state.seq, 9u);
+    /* The new session is alive: a poll with nothing published times out. Until 0.4.2 the
+     * fake kept reporting the OLD server's death here (ESRCH) on every idle poll. */
+    EXPECT_EQ(qmp_client_poll(&c, 20ULL * 1000 * 1000), ETIMEDOUT);
+    EXPECT_TRUE(qmp_client_is_connected(&c));
     EXPECT_EQ(qmp_client_close(&c), EOK);
 }
 

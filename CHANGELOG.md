@@ -13,6 +13,19 @@ While the version is 0.y.z, a breaking change bumps the minor number.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-02
+
+Wire version 1 · reflection version 1
+
+### Fixed
+- `fake` transport: after a server restart and `qmp_client_reconnect()`, every
+  `qmp_client_poll()` that found nothing to deliver returned `ESRCH` and marked the client
+  disconnected again, because the notification channel kept the old server's death. A
+  successful resubscription now clears it. Found by the self-test of
+  [qmp-brake-by-wire](https://github.com/miketsukerman/qmp-brake-by-wire), which runs three
+  services in one process on this transport. The native QNX transport and `uds` were not
+  affected.
+
 ## [0.4.1] - 2026-12-02
 
 Wire version 1 · reflection version 1

@@ -712,6 +712,10 @@ static int fake_event_register(qmp_conn_t *conn, uint8_t *blob, size_t cap, size
             fake_event_blob_t b = {QMP_FAKE_EVENT_MAGIC, r->reg_id, i, 0};
             memcpy(blob, &b, sizeof(b));
             *len = sizeof(b);
+            /* A registration against a live endpoint: whatever death this channel saw
+             * before (a client that reconnected keeps its channel) is history. The
+             * kernel's death pulse is delivered once, too. */
+            g_notify[r->notify_idx].server_gone = false;
             rc = EOK;
             break;
         }

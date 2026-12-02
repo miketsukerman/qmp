@@ -120,7 +120,7 @@ client, so topics use notify-then-pull over registered events. The same core
 also runs over `transport/fake` (unit tests) and `transport/uds` (benchmarks
 only). Details and sequence diagrams: [docs/DESIGN.md](docs/DESIGN.md).
 
-## Status (0.4.1)
+## Status (0.4.2)
 
 | Area | State |
 |------|-------|
@@ -144,7 +144,7 @@ and patch are in [ADR-011](docs/DECISIONS.md).
 
 | Number | Now | Answers | Where |
 |--------|-----|---------|-------|
-| product version | 0.4.1 | which API, generator and tools do I have? | `QMP_VERSION_STRING`, `qmp_version_string()` |
+| product version | 0.4.2 | which API, generator and tools do I have? | `QMP_VERSION_STRING`, `qmp_version_string()` |
 | wire version | 1 | can these two processes talk? Equal means yes | `QMP_WIRE_VERSION`, exchanged in HELLO |
 | reflection version | 1 | can this `qmpctl` read that service's description? | `qmp_reflect_version` in the reflection JSON |
 | service version | per service | is this client compatible with that interface? | `(uprotocol.service_version_*)` in the `.proto` |
@@ -249,7 +249,7 @@ to a release tag):
 
 ```sh
 git submodule add https://github.com/miketsukerman/qmp.git third_party/qmp
-git -C third_party/qmp checkout v0.4.1
+git -C third_party/qmp checkout v0.4.2
 python3 -m venv .venv && .venv/bin/pip install -e third_party/qmp/codegen
 ```
 

@@ -26,6 +26,18 @@ Raspberry Pi 5 running QNX SDP 8.0.
 | **A tool that needs no generated code** | `qmpctl list`, `describe`, `uri`, `stats`, `call` and `subscribe` work against any running service, because each service serves its own description. |
 | **Evidence, not assumptions** | 50 statements about QNX 8.0 behaviour are tracked in [docs/VERIFY.md](docs/VERIFY.md), each with its status; a probe program and 23 two-process scenarios check them on the Pi. Four assumptions about the kernel turned out to be wrong and the design was corrected. |
 
+## A complete application: brake-by-wire
+
+[qmp-brake-by-wire](https://github.com/miketsukerman/qmp-brake-by-wire) is a separate
+project that uses qmp as a library: a small car made of five processes on a Raspberry Pi 5.
+A control loop commands a brake actuator once per cycle while an infotainment process
+floods the same actuator with long requests. With priority inheritance the loop misses no
+deadline; started with one flag that switches inheritance off, the same code misses about
+half of them and the simulated car needs half as much road again. The actuator is then
+killed in the middle of a braking run: the loop is in its safe state one cycle later,
+reconnects by itself and stops the car. One command builds it, runs it on the board and
+ends with `DEMO PASSED`. Building it found three defects in qmp, fixed in 0.4.1 to 0.4.3.
+
 ## See it run on a Raspberry Pi 5
 
 With QNX SDP 8.0 on the host and the quick-start image on the board
@@ -266,6 +278,8 @@ For the QNX build, point the preset's `toolchainFile` at
 `cmake --install build/host-release --prefix <prefix>`, then `find_package(qmp 0.4 REQUIRED)`
 in place of `add_subdirectory()`. [`examples/external`](examples/external) is a complete
 project of this kind, and `scripts/check-external.sh` builds it both ways.
+[qmp-brake-by-wire](https://github.com/miketsukerman/qmp-brake-by-wire) is an application
+built this way.
 
 ## QNX target build (manual — no SDP in CI)
 

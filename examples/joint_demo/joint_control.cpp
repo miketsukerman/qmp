@@ -13,7 +13,8 @@
 // Each second: calls made, median and maximum round trip, deadlines missed by more than one
 // period, StateChanged updates received. A server death is reported; the loop reconnects
 // and carries on. The last line is "PASS control" when the final full second made at least
-// 90 % of its calls and every call of that second succeeded, else "FAIL control".
+// 90 % of its calls and every call of that second succeeded, and the loop still runs at the
+// priority it set for itself, else "FAIL control".
 #include <qmp/cpp/qmp.hpp>
 #include <qmp/qmp_transport.h>
 
@@ -203,6 +204,16 @@ int main(int argc, char **argv) {
         }
     }
     (void)feedback.reset();
+    if (prio > 0) {
+        // Receiving topic notifications must leave this thread's priority alone: every call
+        // above was meant to be made, and inherited by the server, at `prio`.
+        sched_param now_sp{};
+        int policy = 0;
+        (void)pthread_getschedparam(pthread_self(), &policy, &now_sp);
+        std::printf("control: priority after %ld s of polling and calling: %d (set: %ld)\n",
+                    seconds, now_sp.sched_priority, prio);
+        last_ok = last_ok && now_sp.sched_priority == static_cast<int>(prio);
+    }
     std::printf("%s control\n", last_ok ? "PASS" : "FAIL");
     return last_ok ? 0 : 1;
 }

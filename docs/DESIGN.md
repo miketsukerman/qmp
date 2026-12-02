@@ -670,11 +670,14 @@ it (deferred vs sync under a CPU-hog at prio 15).
 ### 5.3 Client
 
 * Sync calls run on the caller's thread at the caller's priority; the server inherits it.
-* Notification pulses are registered with `SIGEV_PULSE_PRIO_INHERIT`. On QNX 8.0 that
-  leaves the receiving thread at its own priority: the publisher's priority does not reach
-  the subscriber (V-QNX-009). Delivery, the pull and the callback all run at the priority
-  of the thread that calls `qmp_client_poll()`, so a subscriber that needs prompt updates
-  polls from a thread of the priority it wants.
+* Notification pulses are registered with `SIGEV_PULSE_PRIO_INHERIT` and arrive on a
+  private channel created with `_NTO_CHF_FIXED_PRIORITY`. The publisher's priority does not
+  reach the subscriber (V-QNX-009), and receiving a pulse does not change the priority of
+  the polling thread either. Without the channel flag it did: the thread took the pulse's
+  priority and kept it, so a priority-30 control loop made its calls at priority 10 after
+  its first notification (found and fixed in 0.4.3). Delivery, the pull and the callback
+  all run at the priority of the thread that calls `qmp_client_poll()`, so a subscriber
+  that needs prompt updates polls from a thread of the priority it wants.
 * No hidden threads (Q3): `qmp_client_poll()` is the only place callbacks and reconnects happen.
 
 ### 5.4 Adapter preserving UPriority

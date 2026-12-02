@@ -140,7 +140,11 @@ completes the request later must itself run at a suitable priority (DESIGN §5.2
 A fourth point is about topics. Notification pulses registered with
 `SIGEV_PULSE_PRIO_INHERIT` leave the subscriber's thread at its own priority; the
 publisher's priority does not travel with them (V-QNX-009). A subscriber that needs prompt
-updates calls `qmp_client_poll()` from a thread of the priority it wants.
+updates calls `qmp_client_poll()` from a thread of the priority it wants. libqmp creates
+the subscriber's notification channel with `_NTO_CHF_FIXED_PRIORITY` so that this priority
+also survives: a thread that receives a pulse on an ordinary channel takes the pulse's
+priority and keeps it, and a control loop that polls and then calls would make its calls
+at that priority (it did, until 0.4.3).
 
 ## 6. Try it yourself
 

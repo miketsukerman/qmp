@@ -479,7 +479,12 @@ static int qnx_notify_open(qmp_conn_t *conn) {
     if (c->notify_chid > 0) {
         return EOK; /* idempotent */
     }
-    int chid = ChannelCreate(_NTO_CHF_COID_DISCONNECT);
+    /* _NTO_CHF_FIXED_PRIORITY: a thread that receives a pulse otherwise takes the pulse's
+     * priority and keeps it, downwards as well as upwards (V-QNX-011). Until 0.4.3 a
+     * control loop at priority 30 that polled its subscription made every later call at
+     * the pulse's priority (10 on the RPi5), and the server inherited that. The polling
+     * thread's priority is the application's choice; a notification must not change it. */
+    int chid = ChannelCreate(_NTO_CHF_COID_DISCONNECT | _NTO_CHF_FIXED_PRIORITY);
     if (chid == -1) {
         return errno != 0 ? errno : EIO;
     }

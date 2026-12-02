@@ -13,6 +13,21 @@ While the version is 0.y.z, a breaking change bumps the minor number.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-02
+
+Wire version 1 · reflection version 1
+
+### Fixed
+- QNX transport: a thread that called `qmp_client_poll()` lost its priority. Receiving a
+  topic notification moved the thread to the pulse's priority, and it stayed there, so a
+  control loop set to priority 30 made every later call at priority 10 and the server
+  inherited 10. The client's notification channel is now created with
+  `_NTO_CHF_FIXED_PRIORITY`: the polling thread keeps the priority the application gave it.
+  `qmp_joint_control` checks this at its end and `scripts/target-demo.sh` fails without it.
+  Found on the Raspberry Pi 5 by
+  [qmp-brake-by-wire](https://github.com/miketsukerman/qmp-brake-by-wire), whose actuator
+  reports the priority each handler ran at.
+
 ## [0.4.2] - 2026-12-02
 
 Wire version 1 · reflection version 1

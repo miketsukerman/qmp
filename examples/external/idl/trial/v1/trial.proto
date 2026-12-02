@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+// The smallest service: one method. Used by examples/external to show a project of its
+// own generating bindings with qmp_add_service().
+syntax = "proto3";
+
+package trial.v1;
+
+import "uprotocol/uoptions.proto";
+import "qmp/options.proto";
+
+message PingRequest {
+  uint32 n = 1;
+}
+
+message PingReply {
+  uint32 n = 1;
+}
+
+service Trial {
+  option (uprotocol.service_id) = 0x0201;
+  option (uprotocol.service_name) = "trial.Trial";
+  option (uprotocol.service_version_major) = 1;
+  option (uprotocol.service_version_minor) = 0;
+
+  rpc Ping(PingRequest) returns (PingReply) {
+    option (uprotocol.method_id) = 0x0001;
+  }
+}

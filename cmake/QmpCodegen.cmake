@@ -7,14 +7,27 @@
 # search roots for a .proto that lives outside idl/. Tool lookup:
 #   protoc:          QMP_PROTOC, then `protoc` on PATH, then `python3 -m grpc_tools.protoc`
 #   protoc-gen-qmp:  QMP_PROTOC_GEN_QMP, then on PATH, then `python3 -m protoc_gen_qmp`
-#                    (dev fallback using ${PROJECT_SOURCE_DIR}/codegen on PYTHONPATH)
+#                    (dev fallback using <qmp>/codegen on PYTHONPATH)
+#
+# The function works from any project: one that added qmp with add_subdirectory() (a git
+# submodule, FetchContent) and one that found an installed qmp with find_package(qmp). The
+# generator, idl/ and the uProtocol protos are located relative to this file, never through
+# PROJECT_SOURCE_DIR, which names the calling project. A relative PROTO or IMPORT_DIRS is
+# relative to the caller's CMAKE_CURRENT_SOURCE_DIR.
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 
 set(QMP_PROTOC "" CACHE FILEPATH "protoc executable (empty = auto)")
 set(QMP_PROTOC_GEN_QMP "" CACHE FILEPATH "protoc-gen-qmp executable (empty = auto)")
 
+# The qmp source tree, or share/qmp of an installation, which mirrors the same layout
+# (cmake/, codegen/, idl/, third_party/up-spec/).
+macro(_qmp_locate_root)
+  get_filename_component(_qmp_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
+endmacro()
+
 function(_qmp_resolve_codegen_tools)
+  _qmp_locate_root()
   if(QMP_PROTOC)
     set(_protoc_cmd "${QMP_PROTOC}")
   else()
@@ -33,7 +46,8 @@ function(_qmp_resolve_codegen_tools)
     # On PATH (an activated virtualenv), else in the checkout's own virtualenv, so that a
     # new shell that only sourced the QNX environment still finds it.
     find_program(_plugin_path protoc-gen-qmp
-                 HINTS "${PROJECT_SOURCE_DIR}/.venv/bin" "${PROJECT_SOURCE_DIR}/venv/bin")
+                 HINTS "${_qmp_root}/.venv/bin" "${_qmp_root}/venv/bin"
+                       "${CMAKE_SOURCE_DIR}/.venv/bin" "${CMAKE_SOURCE_DIR}/venv/bin")
     if(_plugin_path)
       set(_plugin "${_plugin_path}")
     else()
@@ -52,7 +66,7 @@ function(_qmp_resolve_codegen_tools)
       endif()
       set(_plugin "${CMAKE_BINARY_DIR}/protoc-gen-qmp")
       file(WRITE "${_plugin}"
-        "#!/bin/sh\nexport PYTHONPATH=\"${PROJECT_SOURCE_DIR}/codegen\${PYTHONPATH:+:\$PYTHONPATH}\"\nexec \"${Python3_EXECUTABLE}\" -m protoc_gen_qmp \"\$@\"\n")
+        "#!/bin/sh\nexport PYTHONPATH=\"${_qmp_root}/codegen\${PYTHONPATH:+:\$PYTHONPATH}\"\nexec \"${Python3_EXECUTABLE}\" -m protoc_gen_qmp \"\$@\"\n")
       file(CHMOD "${_plugin}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ
            GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
     endif()
@@ -62,6 +76,7 @@ function(_qmp_resolve_codegen_tools)
 endfunction()
 
 function(qmp_add_service)
+  _qmp_locate_root()
   cmake_parse_arguments(ARG "" "NAME;PROTO;OUT_DIR;SOURCES_VAR" "IMPORT_DIRS" ${ARGN})
   if(NOT ARG_NAME OR NOT ARG_PROTO)
     message(FATAL_ERROR "qmp_add_service: NAME and PROTO are required")
@@ -84,19 +99,19 @@ function(qmp_add_service)
     "${ARG_OUT_DIR}/${_proto_stem}.qmp.hpp"
     "${ARG_OUT_DIR}/${_proto_stem}.reflect.json")
   file(GLOB_RECURSE _plugin_sources CONFIGURE_DEPENDS
-    "${PROJECT_SOURCE_DIR}/codegen/protoc_gen_qmp/*.py"
-    "${PROJECT_SOURCE_DIR}/codegen/protoc_gen_qmp/templates/*.j2")
+    "${_qmp_root}/codegen/protoc_gen_qmp/*.py"
+    "${_qmp_root}/codegen/protoc_gen_qmp/templates/*.j2")
   # Protos are addressed relative to the idl/ root so the generated output path is flat.
   add_custom_command(
     OUTPUT ${_outputs}
     COMMAND ${QMP_PROTOC_CMD}
       "--plugin=protoc-gen-qmp=${QMP_PLUGIN_PATH}"
       "--qmp_out=flat:${ARG_OUT_DIR}"
-      "-I${PROJECT_SOURCE_DIR}/third_party/up-spec/up-core-api"
-      "-I${PROJECT_SOURCE_DIR}/idl"
+      "-I${_qmp_root}/third_party/up-spec/up-core-api"
+      "-I${_qmp_root}/idl"
       ${_extra_imports}
       "${_proto_abs}"
-    DEPENDS "${_proto_abs}" "${PROJECT_SOURCE_DIR}/idl/qmp/options.proto" ${_plugin_sources}
+    DEPENDS "${_proto_abs}" "${_qmp_root}/idl/qmp/options.proto" ${_plugin_sources}
     COMMENT "protoc-gen-qmp: ${ARG_PROTO}"
     VERBATIM)
   add_custom_target(qmp_gen_${ARG_NAME}_files DEPENDS ${_outputs})

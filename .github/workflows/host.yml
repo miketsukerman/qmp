@@ -104,6 +104,18 @@ jobs:
           name: generated-joint
           path: build/host-debug/gen/joint/
 
+  external:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e codegen
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build protobuf-compiler libprotobuf-dev
+      - name: a project outside the tree uses qmp as a subproject and as an installed package
+        run: scripts/check-external.sh
+
   clang-tidy:
     runs-on: ubuntu-24.04
     steps:

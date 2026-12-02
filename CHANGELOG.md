@@ -13,6 +13,31 @@ While the version is 0.y.z, a breaking change bumps the minor number.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-02
+
+Wire version 1 · reflection version 1
+
+qmp can be used from another project. No change to the runtime, the generated code or the
+wire protocol.
+
+### Fixed
+- `qmp_add_service()` found the generator, `idl/` and the uProtocol protos through
+  `PROJECT_SOURCE_DIR`, which names the calling project. A project that added qmp with
+  `add_subdirectory()` could not generate a service. The paths are now relative to
+  `QmpCodegen.cmake` itself.
+
+### Added
+- As a subproject (`add_subdirectory()` of a git submodule or a FetchContent checkout) qmp
+  builds only the library and `qmpctl`: `QMP_BUILD_TESTS` and `QMP_BUILD_EXAMPLES` default
+  to `OFF` there.
+- Install rules and a CMake package: `cmake --install` puts the library, the headers,
+  `qmpctl`, the generator and the protos under the prefix, and `find_package(qmp)` gives
+  `qmp::qmp`, `qmp_add_service()` and `qmp_set_warnings()`. `QMP_INSTALL=OFF` turns the
+  rules off; it is the default for a subproject.
+- `examples/external`: a project outside the qmp build that generates a service of its own.
+  `scripts/check-external.sh` builds and runs it both ways (subproject and installed
+  package); CI runs the script.
+
 ## [0.4.0] - 2026-11-29
 
 Wire version 1 · reflection version 1

@@ -120,7 +120,7 @@ client, so topics use notify-then-pull over registered events. The same core
 also runs over `transport/fake` (unit tests) and `transport/uds` (benchmarks
 only). Details and sequence diagrams: [docs/DESIGN.md](docs/DESIGN.md).
 
-## Status (0.4.0)
+## Status (0.4.1)
 
 | Area | State |
 |------|-------|
@@ -144,7 +144,7 @@ and patch are in [ADR-011](docs/DECISIONS.md).
 
 | Number | Now | Answers | Where |
 |--------|-----|---------|-------|
-| product version | 0.4.0 | which API, generator and tools do I have? | `QMP_VERSION_STRING`, `qmp_version_string()` |
+| product version | 0.4.1 | which API, generator and tools do I have? | `QMP_VERSION_STRING`, `qmp_version_string()` |
 | wire version | 1 | can these two processes talk? Equal means yes | `QMP_WIRE_VERSION`, exchanged in HELLO |
 | reflection version | 1 | can this `qmpctl` read that service's description? | `qmp_reflect_version` in the reflection JSON |
 | service version | per service | is this client compatible with that interface? | `(uprotocol.service_version_*)` in the `.proto` |
@@ -241,6 +241,31 @@ protoc -I third_party/up-spec/up-core-api -I idl \
 
 In CMake, `qmp_add_service(NAME joint PROTO idl/examples/demo/joint/v1/joint.proto)` does the
 same (see `cmake/QmpCodegen.cmake`).
+
+## Use qmp in your own project
+
+qmp is a CMake project that another project can add as it is. With a git submodule (pin it
+to a release tag):
+
+```sh
+git submodule add https://github.com/miketsukerman/qmp.git third_party/qmp
+git -C third_party/qmp checkout v0.4.1
+python3 -m venv .venv && .venv/bin/pip install -e third_party/qmp/codegen
+```
+
+```cmake
+add_subdirectory(third_party/qmp)      # the library and qmpctl; no qmp tests or examples
+qmp_add_service(NAME brake PROTO idl/brake/v1/brake.proto IMPORT_DIRS idl
+                SOURCES_VAR brake_src)
+add_executable(brake_service main.c "${brake_src}")
+target_link_libraries(brake_service PRIVATE qmp_gen_brake)   # brings qmp::qmp
+```
+
+For the QNX build, point the preset's `toolchainFile` at
+`third_party/qmp/cmake/qnx-aarch64le.cmake`. An installed qmp works the same way:
+`cmake --install build/host-release --prefix <prefix>`, then `find_package(qmp 0.4 REQUIRED)`
+in place of `add_subdirectory()`. [`examples/external`](examples/external) is a complete
+project of this kind, and `scripts/check-external.sh` builds it both ways.
 
 ## QNX target build (manual — no SDP in CI)
 
@@ -430,6 +455,7 @@ runtime/tests/        GoogleTest suites over the fake and uds transports
 examples/joint_demo/  qmp_joint_server / qmp_joint_client: Joint actuator service in C; qmp_joint_control: the control loop in C++
                       (--selftest on host; publisher/subscriber modes for topics)
 examples/smoke/       qmp_smoke: hand-written service for target edge-case scenarios
+examples/external/    a project outside the qmp build that uses it (scripts/check-external.sh)
 tools/qmpctl/         qmpctl: list/describe/uri/stats/call/subscribe from reflection data (C++17, C ABI only)
 fuzz/                 libFuzzer targets: server dispatch, header checks, qmpctl codec (scripts/fuzz.sh)
 bench/                prio_inversion.c + run.sh + plot.py (priority inversion), latency.c + run-latency.sh + plot_latency.py (round trip, throughput, jitter), raw_flood_inversion.c; see docs/BENCHMARKS.md

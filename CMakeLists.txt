@@ -25,11 +25,22 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(QMP_BUILD_TESTS "Build unit and end-to-end tests" ON)
+# As a subproject (add_subdirectory from a git submodule or FetchContent) only the library
+# and qmpctl are built by default: the tests and examples are qmp's own. The consuming
+# project calls qmp_add_service() and links qmp::qmp.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  set(_qmp_top_level ON)
+else()
+  set(_qmp_top_level OFF)
+endif()
+option(QMP_BUILD_TESTS "Build unit and end-to-end tests" ${_qmp_top_level})
 option(QMP_BUILD_TOOLS "Build qmpctl" ON)
 option(QMP_BUILD_BENCH "Build benchmarks (W4)" OFF)
 option(QMP_BUILD_ADAPTER "Build the uProtocol UTransport adapter (W4, stretch)" OFF)
-option(QMP_BUILD_EXAMPLES "Build the joint example (host: fake transport only)" ON)
+option(QMP_BUILD_EXAMPLES "Build the joint example (host: fake transport only)"
+       ${_qmp_top_level})
+option(QMP_INSTALL "Generate install rules (library, headers, qmpctl, CMake package)"
+       ${_qmp_top_level})
 set(QMP_SANITIZER "none" CACHE STRING "none|asan|ubsan|tsan")
 set_property(CACHE QMP_SANITIZER PROPERTY STRINGS none asan ubsan tsan)
 
@@ -64,9 +75,9 @@ include(QmpCodegen)
 set(QMP_BUILD_ID_DIR "${CMAKE_BINARY_DIR}/gen/buildid")
 set(QMP_BUILD_ID_HEADER "${QMP_BUILD_ID_DIR}/qmp_build_id.h")
 add_custom_target(qmp_build_id
-  COMMAND ${CMAKE_COMMAND} -DOUT=${QMP_BUILD_ID_HEADER} -DSRC=${PROJECT_SOURCE_DIR}
+  COMMAND ${CMAKE_COMMAND} -DOUT=${QMP_BUILD_ID_HEADER} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}
           -DVERSION=${PROJECT_VERSION}
-          -P ${PROJECT_SOURCE_DIR}/cmake/QmpBuildId.cmake
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/QmpBuildId.cmake
   BYPRODUCTS ${QMP_BUILD_ID_HEADER}
   COMMENT "Refreshing qmp_build_id.h")
 
@@ -130,4 +141,36 @@ if(QMP_BUILD_FUZZ)
     message(FATAL_ERROR "QMP_BUILD_FUZZ needs QMP_BUILD_TOOLS=ON (the qmpctl codec is a fuzz target)")
   endif()
   add_subdirectory(fuzz)
+endif()
+
+# ---- install: `cmake --install` then find_package(qmp) in another project ----------------
+# share/qmp mirrors the source layout (cmake/, codegen/, idl/, third_party/up-spec/), so
+# qmp_add_service() finds the generator and the protos the same way in both cases.
+if(QMP_INSTALL)
+  include(GNUInstallDirs)
+  include(CMakePackageConfigHelpers)
+  set(_qmp_share "${CMAKE_INSTALL_DATADIR}/qmp")
+  set(_qmp_cmake_dir "${CMAKE_INSTALL_LIBDIR}/cmake/qmp")
+  install(TARGETS qmp EXPORT qmpTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+  install(DIRECTORY include/qmp DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+  install(EXPORT qmpTargets NAMESPACE qmp:: DESTINATION "${_qmp_cmake_dir}")
+  if(QMP_BUILD_TOOLS)
+    install(TARGETS qmpctl RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+  endif()
+  install(FILES cmake/QmpCodegen.cmake cmake/QmpWarnings.cmake cmake/qnx-common.cmake
+                cmake/qnx-aarch64le.cmake cmake/qnx-x86_64.cmake
+          DESTINATION "${_qmp_share}/cmake")
+  install(DIRECTORY codegen/protoc_gen_qmp DESTINATION "${_qmp_share}/codegen"
+          PATTERN "__pycache__" EXCLUDE PATTERN "*.pyc" EXCLUDE)
+  install(DIRECTORY idl/qmp DESTINATION "${_qmp_share}/idl")
+  install(DIRECTORY third_party/up-spec DESTINATION "${_qmp_share}/third_party")
+  install(FILES LICENSE NOTICE DESTINATION "${_qmp_share}")
+  configure_package_config_file(cmake/qmpConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/qmpConfig.cmake"
+    INSTALL_DESTINATION "${_qmp_cmake_dir}" PATH_VARS _qmp_share)
+  write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/qmpConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion)
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/qmpConfig.cmake"
+                "${CMAKE_CURRENT_BINARY_DIR}/qmpConfigVersion.cmake"
+          DESTINATION "${_qmp_cmake_dir}")
 endif()

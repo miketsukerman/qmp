@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# find_package(qmp) for an installed qmp: the qmp::qmp library and qmp_add_service().
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_dependency(Threads)
+
+include("${CMAKE_CURRENT_LIST_DIR}/qmpTargets.cmake")
+include("@PACKAGE__qmp_share@/cmake/QmpWarnings.cmake")
+include("@PACKAGE__qmp_share@/cmake/QmpCodegen.cmake")
+
+check_required_components(qmp)
